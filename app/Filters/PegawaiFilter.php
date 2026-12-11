@@ -10,18 +10,16 @@ class PegawaiFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {
-        if (!session()->get('logged_in')) {
-            session()->setFlashData('pesan', 'Login dulu ngab');
+        if (! session()->get('logged_in')) {
+            session()->setFlashdata('pesan', 'Silakan masuk terlebih dahulu untuk mengakses portal pegawai.');
+
             return redirect()->to(base_url('login'));
         }
-        if (session()->get('role_id') != 'Pegawai') {
-            // session()->setFlashData('pesan', 'Login dulu ngab');
-            return redirect()->to(base_url('admin/home'));
-        }
+
+        return null;
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)
     {
-        // Do something here
     }
 }

@@ -17,7 +17,8 @@ class LokasiPresensiModel extends Model
         'radius',
         'zona_waktu',
         'jam_masuk',
-        'jam_pulang'
+        'jam_pulang',
+        'logo'
     ];
 }
 

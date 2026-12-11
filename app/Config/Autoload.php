@@ -50,6 +50,13 @@ class Autoload extends AutoloadConfig
         'Modules\Pegawai'        => APPPATH . 'Modules/Pegawai',
         'Modules\Presensi'       => APPPATH . 'Modules/Presensi',
         'Modules\SaldoCuti'      => APPPATH . 'Modules/SaldoCuti',
+        'Modules\Organization'   => APPPATH . 'Modules/Organization',
+        'Modules\Leave'          => APPPATH . 'Modules/Leave',
+        'Modules\Payroll'        => APPPATH . 'Modules/Payroll',
+        'Modules\Finance'        => APPPATH . 'Modules/Finance',
+        'Modules\Procurement'    => APPPATH . 'Modules/Procurement',
+        'Modules\Assets'         => APPPATH . 'Modules/Assets',
+        'Modules\System'         => APPPATH . 'Modules/System',
     ];
 
     /**
@@ -99,6 +106,6 @@ class Autoload extends AutoloadConfig
      *
      * @var list<string>
      */
-    public $helpers = [];
+    public $helpers = ['erp', 'url', 'form'];
 }
 

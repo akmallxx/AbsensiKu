@@ -1,127 +1,83 @@
-<?= $this->extend('pegawai/layout.php'); ?>
+<?= $this->extend('layouts/erp') ?>
+<?= $this->section('content') ?>
 
-<?= $this->section('content'); ?>
-
-<script
-    src="https://cdnjs.cloudflare.com/ajax/libs/webcamjs/1.0.26/webcam.min.js"
-    integrity="sha512-dQIiHSl2hr3NWKKLycPndtpbh5iaHLo6MwrXm7F0FM5e+kL2U16oE9uIwPHUl6fQBeCthiEuV/rzP3MiAB8Vfw=="
-    crossorigin="anonymous"
-    referrerpolicy="no-referrer"></script>
-
-<input type="hidden" id="id_pegawai" value="<?= $id_pegawai ?>">
-<input type="hidden" id="tanggal_masuk" value="<?= $tanggal_masuk ?>">
-<input type="hidden" id="jam_masuk" value="<?= $jam_masuk ?>">
-<input type="hidden" id="lokasi_presensi" value="<?= $lokasi_presensi ?>">
-
-<div class="card col-4 align-items-center">
-    <div class="card-body">
-        <div class="position-relative">
-            <div id="my_camera"></div>
-            <div id="overlay" class="position-absolute"></div>
-            <div style="display: none;" id="my_result"></div>
+<div class="row justify-content-center">
+  <div class="col-md-6 col-lg-5">
+    <div class="erp-panel">
+      <div class="erp-panel__header">
+        <h2 class="erp-panel__title">Verifikasi Foto Masuk</h2>
+        <span class="tnum" style="font-size: 12.5px; color: var(--erp-text-muted);"><?= esc($tanggal_masuk) ?> · <?= esc($jam_masuk) ?></span>
+      </div>
+      <div class="erp-panel__body">
+        <div class="mb-3 overflow-hidden rounded-1 bg-dark" style="border: 1px solid var(--erp-border);">
+          <video id="camera-stream" autoplay playsinline muted style="width: 100%; display: block; aspect-ratio: 4/3; object-fit: cover;"></video>
+          <canvas id="camera-canvas" width="480" height="360" style="display: none;"></canvas>
         </div>
-        <div class="input-style-1 mt-3">
-            <label>Catatan</label>
-            <textarea name="catatan_masuk" id="catatan_masuk" placeholder="Tulis catatan"></textarea>
+
+        <div id="camera-error" class="mb-3 p-2 px-3 rounded-1 d-none" style="background: var(--erp-danger-bg); border: 1px solid var(--erp-danger-border); color: var(--erp-danger); font-size: 13px;"></div>
+
+        <div class="mb-3">
+          <label for="catatan_masuk" class="form-label">Catatan (Opsional)</label>
+          <textarea id="catatan_masuk" class="form-control" rows="2" placeholder="Contoh: Hadir di kantor pusat / WFO"></textarea>
         </div>
-        <button class="btn btn-primary mt-2" id="ambil-foto">Absensi Masuk</button>
+
+        <div class="d-flex gap-2">
+          <a href="<?= base_url('home') ?>" class="btn btn-outline-secondary">Batal</a>
+          <button type="button" id="btn-submit-checkin" class="btn btn-primary flex-grow-1">
+            <?= erp_icon('camera', 15) ?> Ambil Foto &amp; Check-in
+          </button>
+        </div>
+      </div>
     </div>
+  </div>
 </div>
 
-<style>
-    /* CSS untuk tampilan mobile */
-    @media (max-width: 767px) {
-        .card {
-            width: 100%;
-            padding: 20px;
-            margin: 0 auto;
-            box-shadow: none;
-            /* Menghilangkan shadow agar lebih simpel */
-        }
-
-        #my_camera {
-            width: 100% !important;
-            height: auto !important;
-        }
-
-        .input-style-1 {
-            width: 100%;
-            margin-bottom: 15px;
-        }
-
-        #catatan_masuk {
-            width: 100%;
-        }
-
-        #ambil-foto {
-            width: 100%;
-        }
-    }
-
-    /* CSS untuk overlay oval */
-    #overlay {
-        top: 50%;
-        left: 50%;
-        width: 160px;
-        height: 200px;
-        border: 2px solid white;
-        /* Warna border putih */
-        border-radius: 50%;
-        transform: translate(-50%, -50%);
-        pointer-events: none;
-        /* Agar overlay tidak mengganggu interaksi kamera */
-        box-sizing: border-box;
-        background: rgba(255, 255, 255, 0.3);
-        /* Opsi background semi-transparan */
-    }
-</style>
-
+<?= $this->endSection() ?>
+<?= $this->section('scripts') ?>
 <script>
-    Webcam.set({
-        width: 320,
-        height: 240,
-        dest_width: 320,
-        dest_height: 240,
-        image_format: 'jpeg',
-        jpeg_quality: 90,
-        force_flash: false
-    });
-    Webcam.attach('#my_camera');
+  (function () {
+    const video = document.getElementById('camera-stream');
+    const canvas = document.getElementById('camera-canvas');
+    const errBox = document.getElementById('camera-error');
+    const btn = document.getElementById('btn-submit-checkin');
 
-    document.getElementById('ambil-foto').addEventListener('click', function() {
-        // Disable button setelah diklik
-        this.disabled = true;
-        this.textContent = "Sedang Diproses..."; // Optional: Ubah teks tombol untuk indikasi
-        // Lakukan tindakan lain yang diinginkan di sini
-
-        let id = document.getElementById('id_pegawai').value;
-        let tanggal_masuk = document.getElementById('tanggal_masuk').value;
-        let jam_masuk = document.getElementById('jam_masuk').value;
-        let catatan_masuk = document.getElementById('catatan_masuk').value;
-        let lokasi_presensi = document.getElementById('lokasi_presensi').value;
-
-        Webcam.snap(function(data_uri) {
-            var xhttp = new XMLHttpRequest();
-            xhttp.onreadystatechange = function() {
-                document.getElementById('my_result').innerHTML = '<img src="' + data_uri + '"/>'
-                if (xhttp.readyState == 4 && xhttp.status == 200) {
-                    window.location.href = "<?= base_url('home') ?>"
-                }
-            };
-            xhttp.open("POST", "<?= base_url('presensi_masuk_aksi') ?>", true);
-            xhttp.setRequestHeader('Content-type', 'application/x-www-form-urlencoded');
-            xhttp.send(
-                'foto_masuk=' + encodeURIComponent(data_uri) +
-                '&id_pegawai=' + id +
-                '&tanggal_masuk=' + tanggal_masuk +
-                '&jam_masuk=' + jam_masuk +
-                '&catatan_masuk=' + catatan_masuk +
-                '&lokasi_presensi=' +lokasi_presensi
-            );
-            
-            console.log(lokasi_presensi);
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+        .then(stream => { video.srcObject = stream; })
+        .catch(() => {
+          errBox.textContent = 'Kamera tidak tersedia. Anda tetap dapat check-in atau aktifkan izin kamera.';
+          errBox.classList.remove('d-none');
         });
-    });
-</script>
+    }
 
-<?= $this->endSection(); ?>
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      let dataUri = '';
+      if (video.videoWidth > 0) {
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        dataUri = canvas.toDataURL('image/jpeg', 0.85);
+      }
+      const body = new URLSearchParams({
+        '<?= csrf_token() ?>': '<?= csrf_hash() ?>',
+        'foto_masuk': dataUri,
+        'tanggal_masuk': '<?= esc($tanggal_masuk, 'js') ?>',
+        'jam_masuk': '<?= esc($jam_masuk, 'js') ?>',
+        'catatan_masuk': document.getElementById('catatan_masuk').value,
+        'lokasi_presensi': '<?= (int) $lokasi_presensi ?>'
+      });
+      try {
+        const res = await fetch('<?= base_url('presensi_masuk_aksi') ?>', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
+          body: body.toString()
+        });
+        const json = await res.json();
+        window.location.href = json.redirect || '<?= base_url('home') ?>';
+      } catch (e) {
+        window.location.href = '<?= base_url('home') ?>';
+      }
+    });
+  })();
+</script>
+<?= $this->endSection() ?>

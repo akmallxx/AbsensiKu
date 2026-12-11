@@ -3,121 +3,82 @@
 namespace Modules\Presensi\Controllers\Pegawai;
 
 use App\Controllers\BaseController;
-use Modules\Presensi\Models\PresensiModel;
-use Modules\Pegawai\Models\PegawaiModel;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
+use Modules\Pegawai\Models\PegawaiModel;
+use Modules\Presensi\Models\PresensiModel;
 
 class RekapPresensi extends BaseController
 {
-    protected $presensiModel;
-    protected $pegawaiModel;
-    protected $lokasiPresensiModel;
-
-    public function __construct()
-    {
-        $this->presensiModel = new PresensiModel();
-        $this->pegawaiModel = new PegawaiModel();
-        $this->lokasiPresensiModel = new LokasiPresensiModel();
-    }
-
     public function index()
     {
-        // Ambil bulan dan tahun dari query string, atau default ke bulan dan tahun saat ini
-        $bulan = $this->request->getGet('bulan') ?: date('m');
-        $tahun = $this->request->getGet('tahun') ?: date('Y');
-        $pegawai_id = session()->get('id_pegawai');
+        $bulan     = (int) ($this->request->getGet('bulan') ?: date('m'));
+        $tahun     = (int) ($this->request->getGet('tahun') ?: date('Y'));
+        $pegawaiId = (int) session()->get('id_pegawai');
 
-        // Pastikan bulan dan tahun valid
-        if (!checkdate($bulan, 1, $tahun)) {
-            $bulan = date('m');
-            $tahun = date('Y');
+        if (! checkdate(max(1, min(12, $bulan)), 1, max(2000, $tahun))) {
+            $bulan = (int) date('m');
+            $tahun = (int) date('Y');
         }
 
-        // Hitung tanggal awal dan akhir bulan
-        $tanggal_awal = "$tahun-$bulan-01";
-        $tanggal_akhir = date("Y-m-t", strtotime($tanggal_awal)); // Mendapatkan tanggal akhir bulan
+        $tanggalAwal  = sprintf('%04d-%02d-01', $tahun, $bulan);
+        $tanggalAkhir = date('Y-m-t', strtotime($tanggalAwal));
 
-        // Ambil data presensi dengan join pegawai
-        $presensiData = $this->presensiModel
-            ->select('dat_presensi.*, mst_pegawai.nip, mst_pegawai.nama')
-            ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai')
-            ->where('dat_presensi.id_pegawai', $pegawai_id)
-            ->where('tanggal_masuk >=', $tanggal_awal)
-            ->where('tanggal_masuk <=', $tanggal_akhir)
+        $presensiModel = new PresensiModel();
+        $pegawaiModel  = new PegawaiModel();
+        $lokasiModel   = new LokasiPresensiModel();
+
+        $pegawai   = $pegawaiModel->find($pegawaiId);
+        $lokasi    = $pegawai ? $lokasiModel->find($pegawai['lokasi_presensi'] ?? null) : null;
+        $batasDefault = $lokasi['jam_masuk'] ?? '09:00:00';
+
+        $rows = $presensiModel
+            ->select('dat_presensi.*, mst_lokasi_presensi.jam_masuk as batas_masuk')
+            ->join('mst_lokasi_presensi', 'mst_lokasi_presensi.id = dat_presensi.lokasi_presensi', 'left')
+            ->where('dat_presensi.id_pegawai', $pegawaiId)
+            ->where('dat_presensi.tanggal_masuk >=', $tanggalAwal)
+            ->where('dat_presensi.tanggal_masuk <=', $tanggalAkhir)
+            ->orderBy('dat_presensi.tanggal_masuk', 'DESC')
             ->findAll();
 
-        // Mengolah data untuk menghitung status dan keterlambatan
-        $rekap_presensi = [];
-        foreach ($presensiData as $data) {
-            $status = 'Izin'; // Default status
-            $keterlambatan = ''; // Contoh logika keterlambatan
+        $rekapPresensi = [];
+        foreach ($rows as $row) {
+            $batas  = $row['batas_masuk'] ?: $batasDefault;
+            $status = 'Tepat Waktu';
+            $delay  = '—';
 
-            // Misalkan kita hitung keterlambatan berdasarkan jam masuk dan jam yang seharusnya
-            $pegawai = $this->pegawaiModel->find($pegawai_id);
-            $jam_masuk = $this->lokasiPresensiModel->where('id', $pegawai['lokasi_presensi'])->findAll();
-            $jamSeharusnya = $jam_masuk[0]['jam_masuk'];
-            if ($data['jam_masuk']) {
-                if ($data['jam_masuk'] <= $jamSeharusnya) {
-                    $status = 'Tepat Waktu';
-                } else {
-                    $status = 'Terlambat';
-                    $keterlambatan = $this->calculateDelay($data['jam_masuk'], $jamSeharusnya);
-                }
-            } else {
-                // Jika tidak ada data jam_masuk, anggap sebagai ijin
-                $status = 'Izin';
+            if (! empty($row['jam_masuk']) && $row['jam_masuk'] > $batas) {
+                $status = 'Terlambat';
+                $diff   = (new \DateTime($batas))->diff(new \DateTime($row['jam_masuk']));
+                $delay  = $diff->format('%h jam %i menit');
             }
 
-            $rekap_presensi[] = [
-                'nip' => $data['nip'],
-                'nama' => $data['nama'],
-                'tanggal_masuk' => date('d M', strtotime($data['tanggal_masuk'])), // Hanya tampilkan tanggal dalam format hari bulan
-                'hari' => $this->getHari($data['tanggal_masuk']),
-                'jam_masuk' => $data['jam_masuk'],
-                'jam_keluar' => $data['jam_keluar'],
-                'status' => $status,
-                'keterlambatan' => $keterlambatan,
+            $rekapPresensi[] = [
+                'tanggal_masuk'  => $row['tanggal_masuk'],
+                'hari'           => $this->getHari($row['tanggal_masuk']),
+                'jam_masuk'      => $row['jam_masuk'],
+                'jam_keluar'     => $row['jam_keluar'],
+                'catatan_masuk'  => $row['catatan_masuk'] ?? '',
+                'status'         => $status,
+                'keterlambatan'  => $delay,
             ];
         }
 
-        $data = [
-            'title' => 'Rekap Presensi',
-            'rekap_presensi' => $rekap_presensi,
-            'bulan' => $bulan,
-            'tahun' => $tahun,
-            'tanggal_awal' => $tanggal_awal,
-            'tanggal_akhir' => $tanggal_akhir
-        ];
-
-        return view('Modules\Presensi\Views\pegawai\rekap_presensi\rekap_presensi', $data);
+        return view('Modules\Presensi\Views\pegawai\rekap_presensi\rekap_presensi', [
+            'title'          => 'Rekap Presensi Saya',
+            'subtitle'       => 'Riwayat kehadiran bulanan dan keterlambatan.',
+            'rekap_presensi' => $rekapPresensi,
+            'bulan'          => $bulan,
+            'tahun'          => $tahun,
+        ]);
     }
 
-    private function calculateDelay($jamMasuk, $jamSeharusnya)
+    private function getHari(string $tanggal): string
     {
-        $jamMasuk = new \DateTime($jamMasuk);
-        $jamSeharusnya = new \DateTime($jamSeharusnya);
-        $interval = $jamSeharusnya->diff($jamMasuk);
-        return $interval->format('%h jam %i menit');
-    }
-
-    private function getHari($tanggal)
-    {
-        $hari = date('l', strtotime($tanggal));
-        $daftar_hari = [
-            'Sunday' => 'Minggu',
-            'Monday' => 'Senin',
-            'Tuesday' => 'Selasa',
-            'Wednesday' => 'Rabu',
-            'Thursday' => 'Kamis',
-            'Friday' => 'Jumat',
-            'Saturday' => 'Sabtu'
+        $map = [
+            'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
+            'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu',
         ];
 
-        return $daftar_hari[$hari];
+        return $map[date('l', strtotime($tanggal))] ?? '';
     }
 }
-
-
-
-
-

@@ -4,202 +4,130 @@ namespace Modules\Presensi\Controllers\Admin;
 
 use App\Controllers\BaseController;
 use Modules\Presensi\Models\PresensiModel;
-use Modules\Pegawai\Models\PegawaiModel;
-use Modules\LokasiPresensi\Models\LokasiPresensiModel;
-use Modules\Ketidakhadiran\Models\KetidakhadiranModel;
 
 class RekapBulanan extends BaseController
 {
-    public function index()
+    private function buildMonthlySummary(?string $month, ?string $year, ?int $branchId = null): array
     {
-        $PresensiModel = new PresensiModel();
-        $PegawaiModel = new PegawaiModel();
-        $LokasiPresensiModel = new LokasiPresensiModel();
-        $KetidakhadiranModel = new KetidakhadiranModel();
+        $db = \Config\Database::connect();
 
-        $selected_month = $this->request->getGet('month');
-        $selected_year = $this->request->getGet('year');
+        $presensiBuilder = $db->table('dat_presensi pr')
+            ->select('
+                pr.id as presensi_id,
+                pr.tanggal_masuk,
+                pr.jam_masuk,
+                pr.tanggal_keluar,
+                pr.jam_keluar,
+                p.id as id_pegawai,
+                p.nama as nama_pegawai,
+                p.nip as nip_pegawai,
+                lp.jam_masuk as jam_masuk_lokasi,
+                lp.jam_pulang as jam_pulang_lokasi
+            ')
+            ->join('mst_pegawai p', 'p.id = pr.id_pegawai', 'left')
+            ->join('mst_lokasi_presensi lp', 'lp.id = pr.lokasi_presensi', 'left');
 
-        $presensiQuery = $PresensiModel->select('
-            dat_presensi.id as presensi_id,
-            dat_presensi.tanggal_masuk, 
-            dat_presensi.jam_masuk, 
-            dat_presensi.tanggal_keluar, 
-            dat_presensi.jam_keluar,
-            mst_pegawai.id as id_pegawai,
-            mst_pegawai.nama as nama_pegawai, 
-            mst_pegawai.nip as nip_pegawai,
-            mst_lokasi_presensi.jam_masuk as jam_masuk_lokasi,
-            mst_lokasi_presensi.jam_pulang as jam_pulang_lokasi
-        ')
-        ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai', 'left')
-        ->join('mst_lokasi_presensi', 'mst_lokasi_presensi.id = mst_pegawai.lokasi_presensi', 'left');
-
-        if ($selected_month && $selected_year) {
-            $presensiQuery->where('MONTH(dat_presensi.tanggal_masuk)', $selected_month)
-                          ->where('YEAR(dat_presensi.tanggal_masuk)', $selected_year);
-        } elseif ($selected_year) {
-            $presensiQuery->where('YEAR(dat_presensi.tanggal_masuk)', $selected_year);
+        if ($branchId) {
+            $presensiBuilder->where('pr.lokasi_presensi', $branchId);
         }
 
-        $presensi_records = $presensiQuery->findAll();
+        if ($month && $year) {
+            $start = sprintf('%04d-%02d-01', (int) $year, (int) $month);
+            $end   = date('Y-m-t', strtotime($start));
+            $presensiBuilder->where('pr.tanggal_masuk >=', $start)->where('pr.tanggal_masuk <=', $end);
+        } elseif ($year) {
+            $presensiBuilder->where('pr.tanggal_masuk >=', sprintf('%04d-01-01', (int) $year))
+                ->where('pr.tanggal_masuk <=', sprintf('%04d-12-31', (int) $year));
+        }
 
-        $rekap_bulanan = [];
+        $records = $presensiBuilder->get()->getResultArray();
 
-        foreach ($presensi_records as $record) {
-            $jam_masuk_lokasi = $record['jam_masuk_lokasi'];
-            $jam_pulang_lokasi = $record['jam_pulang_lokasi'];
+        // Pre-aggregate absences in 1 query (no N+1)
+        $absBuilder = $db->table('dat_ketidakhadiran')
+            ->select('id_pegawai, COUNT(*) as total')
+            ->where('status_pengajuan', 'disetujui')
+            ->groupBy('id_pegawai');
+        if ($month && $year) {
+            $start = sprintf('%04d-%02d-01', (int) $year, (int) $month);
+            $end   = date('Y-m-t', strtotime($start));
+            $absBuilder->where('tanggal_awal >=', $start)->where('tanggal_awal <=', $end);
+        } elseif ($year) {
+            $absBuilder->where('tanggal_awal >=', sprintf('%04d-01-01', (int) $year))
+                ->where('tanggal_awal <=', sprintf('%04d-12-31', (int) $year));
+        }
+        $absenceMap = [];
+        foreach ($absBuilder->get()->getResultArray() as $aRow) {
+            $absenceMap[(int) $aRow['id_pegawai']] = (int) $aRow['total'];
+        }
 
-            $jam_masuk = strtotime($record['jam_masuk']);
-            $jam_keluar = strtotime($record['jam_keluar']);
-            $jam_masuk_lokasi = strtotime($jam_masuk_lokasi);
-            $jam_pulang_lokasi = strtotime($jam_pulang_lokasi);
-
-            $lateness = 0;
-            $hours_worked = 0;
-
-            if ($jam_masuk > $jam_masuk_lokasi) {
-                $lateness = $jam_masuk - $jam_masuk_lokasi;
-            }
-
-            if ($jam_keluar > $jam_pulang_lokasi) {
-                $hours_worked = $jam_keluar - $jam_masuk;
-            }
-
-            $absences = $KetidakhadiranModel->where('id_pegawai', $record['id_pegawai'])
-                                             ->countAllResults();
-
-            if (!isset($rekap_bulanan[$record['nip_pegawai']])) {
-                $rekap_bulanan[$record['nip_pegawai']] = [
-                    'nip_pegawai' => $record['nip_pegawai'],
-                    'nama_pegawai' => $record['nama_pegawai'],
-                    'jumlah_kehadiran' => 0,
-                    'total_lateness' => 0,
+        $summary = [];
+        foreach ($records as $record) {
+            $nip = $record['nip_pegawai'] ?: ('PEG-' . $record['id_pegawai']);
+            if (! isset($summary[$nip])) {
+                $summary[$nip] = [
+                    'id_pegawai'         => (int) $record['id_pegawai'],
+                    'nip_pegawai'        => $nip,
+                    'nama_pegawai'       => $record['nama_pegawai'] ?: '-',
+                    'jumlah_kehadiran'   => 0,
+                    'total_lateness'     => 0,
                     'total_hours_worked' => 0,
-                    'total_absences' => 0,
+                    'total_absences'     => $absenceMap[(int) $record['id_pegawai']] ?? 0,
                 ];
             }
 
-            $rekap_bulanan[$record['nip_pegawai']]['jumlah_kehadiran']++;
-            $rekap_bulanan[$record['nip_pegawai']]['total_lateness'] += $lateness;
-            $rekap_bulanan[$record['nip_pegawai']]['total_hours_worked'] += $hours_worked;
-            $rekap_bulanan[$record['nip_pegawai']]['total_absences'] = $absences;
+            $jamMasuk    = strtotime((string) $record['jam_masuk']);
+            $jamKeluar   = (! empty($record['jam_keluar']) && $record['jam_keluar'] !== '00:00:00') ? strtotime((string) $record['jam_keluar']) : false;
+            $batasMasuk  = strtotime((string) ($record['jam_masuk_lokasi'] ?: '09:00:00'));
+
+            $lateness = ($jamMasuk && $batasMasuk && $jamMasuk > $batasMasuk) ? ($jamMasuk - $batasMasuk) : 0;
+            $worked   = ($jamMasuk && $jamKeluar && $jamKeluar > $jamMasuk) ? ($jamKeluar - $jamMasuk) : 0;
+
+            $summary[$nip]['jumlah_kehadiran']++;
+            $summary[$nip]['total_lateness']     += $lateness;
+            $summary[$nip]['total_hours_worked'] += $worked;
         }
 
-        $data = [
-            'title' => 'Data Rekap Bulanan',
-            'rekap_bulanan' => $rekap_bulanan,
-            'selected_month' => $selected_month,
-            'selected_year' => $selected_year,
-        ];
+        return array_values($summary);
+    }
 
-        return view('Modules\Presensi\Views\admin\rekap_bulanan\rekap_bulanan', $data);
+    public function index()
+    {
+        $selectedMonth = $this->request->getGet('month') ?: date('m');
+        $selectedYear  = $this->request->getGet('year') ?: date('Y');
+        $branchId      = erp_active_branch_id();
+
+        return view('Modules\Presensi\Views\admin\rekap_bulanan\rekap_bulanan', [
+            'title'          => 'Rekap Bulanan',
+            'subtitle'       => 'Akumulasi kehadiran, keterlambatan, jam kerja, dan izin disetujui.',
+            'rekap_bulanan'  => $this->buildMonthlySummary($selectedMonth, $selectedYear, $branchId),
+            'selected_month' => $selectedMonth,
+            'selected_year'  => $selectedYear,
+        ]);
     }
 
     public function exportToCSV()
     {
-        $PresensiModel = new PresensiModel();
-        $KetidakhadiranModel = new KetidakhadiranModel();
+        $selectedMonth = $this->request->getGet('month') ?: null;
+        $selectedYear  = $this->request->getGet('year') ?: null;
+        $rows          = $this->buildMonthlySummary($selectedMonth, $selectedYear, erp_active_branch_id());
 
-        $selected_month = $this->request->getGet('month');
-        $selected_year = $this->request->getGet('year');
+        $filename = 'rekap_bulanan_' . ($selectedYear ?: 'all') . ($selectedMonth ? '_' . $selectedMonth : '') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
 
-        $presensiQuery = $PresensiModel->select('
-            dat_presensi.id as presensi_id,
-            dat_presensi.tanggal_masuk, 
-            dat_presensi.jam_masuk, 
-            dat_presensi.tanggal_keluar, 
-            dat_presensi.jam_keluar,
-            mst_pegawai.id as id_pegawai,
-            mst_pegawai.nama as nama_pegawai, 
-            mst_pegawai.nip as nip_pegawai,
-            mst_lokasi_presensi.jam_masuk as jam_masuk_lokasi,
-            mst_lokasi_presensi.jam_pulang as jam_pulang_lokasi
-        ')
-        ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai', 'left')
-        ->join('mst_lokasi_presensi', 'mst_lokasi_presensi.id = mst_pegawai.lokasi_presensi', 'left');
-
-        if ($selected_month && $selected_year) {
-            $presensiQuery->where('MONTH(dat_presensi.tanggal_masuk)', $selected_month)
-                          ->where('YEAR(dat_presensi.tanggal_masuk)', $selected_year);
-        } elseif ($selected_year) {
-            $presensiQuery->where('YEAR(dat_presensi.tanggal_masuk)', $selected_year);
-        }
-
-        $presensi_records = $presensiQuery->findAll();
-
-        $rekap_bulanan = [];
-
-        foreach ($presensi_records as $record) {
-            $jam_masuk_lokasi = $record['jam_masuk_lokasi'];
-            $jam_pulang_lokasi = $record['jam_pulang_lokasi'];
-
-            $jam_masuk = strtotime($record['jam_masuk']);
-            $jam_keluar = strtotime($record['jam_keluar']);
-            $jam_masuk_lokasi = strtotime($jam_masuk_lokasi);
-            $jam_pulang_lokasi = strtotime($jam_pulang_lokasi);
-
-            $lateness = 0;
-            $hours_worked = 0;
-
-            if ($jam_masuk > $jam_masuk_lokasi) {
-                $lateness = $jam_masuk - $jam_masuk_lokasi;
-            }
-
-            if ($jam_keluar > $jam_pulang_lokasi) {
-                $hours_worked = $jam_keluar - $jam_masuk;
-            }
-
-            $absences = $KetidakhadiranModel->where('id_pegawai', $record['id_pegawai'])
-                                             ->countAllResults();
-
-            if (!isset($rekap_bulanan[$record['nip_pegawai']])) {
-                $rekap_bulanan[$record['nip_pegawai']] = [
-                    'nip_pegawai' => $record['nip_pegawai'],
-                    'nama_pegawai' => $record['nama_pegawai'],
-                    'jumlah_kehadiran' => 0,
-                    'total_lateness' => 0,
-                    'total_hours_worked' => 0,
-                    'total_absences' => 0,
-                ];
-            }
-
-            $rekap_bulanan[$record['nip_pegawai']]['jumlah_kehadiran']++;
-            $rekap_bulanan[$record['nip_pegawai']]['total_lateness'] += $lateness;
-            $rekap_bulanan[$record['nip_pegawai']]['total_hours_worked'] += $hours_worked;
-            $rekap_bulanan[$record['nip_pegawai']]['total_absences'] = $absences;
-        }
-
-        $csv_data = [];
-        $csv_data[] = ['NIP Pegawai', 'Nama Pegawai', 'Jumlah Kehadiran', 'Total Keterlambatan', 'Total Jam Kerja', 'Total Ketidakhadiran'];
-
-        foreach ($rekap_bulanan as $rb) {
-            $csv_data[] = [
+        $out = fopen('php://output', 'w');
+        fputcsv($out, ['NIP Pegawai', 'Nama Pegawai', 'Jumlah Kehadiran', 'Total Keterlambatan', 'Total Jam Kerja', 'Total Izin/Cuti Disetujui']);
+        foreach ($rows as $rb) {
+            fputcsv($out, [
                 $rb['nip_pegawai'],
                 $rb['nama_pegawai'],
                 $rb['jumlah_kehadiran'],
                 gmdate('H:i:s', $rb['total_lateness']),
                 gmdate('H:i:s', $rb['total_hours_worked']),
-                $rb['total_absences']
-            ];
+                $rb['total_absences'],
+            ]);
         }
-
-        $filename = "rekap_bulanan" . ($selected_month && $selected_year ? "{$selected_month}{$selected_year}" : ($selected_year ? "_{$selected_year}" : "")) . ".csv";
-        header('Content-Type: text/csv');
-        header('Content-Disposition: attachment;filename=' . $filename);
-        $output = fopen('php://output', 'w');
-
-        foreach ($csv_data as $row) {
-            fputcsv($output, $row);
-        }
-
-        fclose($output);
+        fclose($out);
         exit;
     }
 }
-
-
-
-
-
-

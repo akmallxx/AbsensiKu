@@ -1,57 +1,63 @@
-<?= $this->extend('admin/layout.php'); ?> 
-<?= $this->section('content'); ?>
+<?= $this->extend('layouts/erp') ?>
+<?= $this->section('content') ?>
 
-<form class="row g-3" method="get" action="<?= base_url('admin/rekap_bulanan') ?>">
-    <?= csrf_field(); ?>
-    <div class="col-md-auto">
-        <label for="month">Pilih Bulan</label>
-        <select id="month" name="month" class="form-control">
-            <option value="">Semua Bulan</option>
-            <?php for ($m = 1; $m <= 12; $m++): ?>
-                <option value="<?= $m ?>" <?= $m == $selected_month ? 'selected' : '' ?>><?= date('F', mktime(0, 0, 0, $m, 10)) ?></option>
-            <?php endfor; ?>
-        </select>
-    </div>
-    <div class="col-md-auto">
-        <label for="year">Pilih Tahun</label>
-        <select id="year" name="year" class="form-control">
-            <option value="">Semua Tahun</option>
-            <?php for ($y = date('Y'); $y >= 2000; $y--): ?>
-                <option value="<?= $y ?>" <?= $y == $selected_year ? 'selected' : '' ?>><?= $y ?></option>
-            <?php endfor; ?>
-        </select>
-    </div>
-    <div class="col-md-auto">
-        <label>&nbsp;</label>
-        <button type="submit" class="btn btn-primary form-control">Tampilkan</button>
-    </div>
-</form> 
- 
-<table class="table table-striped table-bordered" id="datatables">
-    <thead class="thead-dark">
-        <tr>
-            <th scope="col">NIP Pegawai</th>
-            <th scope="col">Nama Pegawai</th>
-            <th scope="col">Jumlah Kehadiran</th>
-            <th scope="col">Total Keterlambatan</th>
-            <th scope="col">Total Jam Kerja</th>
-            <th scope="col">Total Cuti/Izin/Sakit</th>
-        </tr>
-    </thead>
-    <tbody>
-        <?php foreach ($rekap_bulanan as $rb): ?>
+<div class="erp-panel">
+  <div class="erp-toolbar">
+    <form method="get" action="<?= base_url('admin/rekap_bulanan') ?>" class="erp-toolbar__filters">
+      <select name="month" class="form-select form-select-sm" style="width: 150px;">
+        <option value="">Semua Bulan</option>
+        <?php for ($m = 1; $m <= 12; $m++): ?>
+          <option value="<?= $m ?>" <?= (int) $selected_month === $m ? 'selected' : '' ?>><?= date('F', mktime(0, 0, 0, $m, 1)) ?></option>
+        <?php endfor; ?>
+      </select>
+      <select name="year" class="form-select form-select-sm tnum" style="width: 120px;">
+        <option value="">Semua Tahun</option>
+        <?php for ($y = (int) date('Y'); $y >= 2020; $y--): ?>
+          <option value="<?= $y ?>" <?= (int) $selected_year === $y ? 'selected' : '' ?>><?= $y ?></option>
+        <?php endfor; ?>
+      </select>
+      <button type="submit" class="btn btn-outline-secondary btn-sm"><?= erp_icon('filter', 13) ?> Tampilkan</button>
+    </form>
+
+    <a href="<?= base_url('admin/rekap_bulanan/exportToCSV?month=' . urlencode((string) $selected_month) . '&year=' . urlencode((string) $selected_year)) ?>" class="btn btn-outline-secondary btn-sm">
+      <?= erp_icon('download', 14) ?> Export CSV
+    </a>
+  </div>
+
+  <?php if ($rekap_bulanan === []): ?>
+    <?= view('components/empty_state', [
+        'emptyIcon'  => 'calendar',
+        'emptyTitle' => 'Belum ada data rekap pada periode ini',
+        'emptyDesc'  => 'Pilih bulan/tahun lain untuk melihat ringkasan kehadiran bulanan.',
+    ]) ?>
+  <?php else: ?>
+    <div class="erp-table-wrap">
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th>NIP</th>
+            <th>Nama Pegawai</th>
+            <th class="text-end">Total Hadir</th>
+            <th class="text-end">Akumulasi Terlambat</th>
+            <th class="text-end">Total Jam Kerja</th>
+            <th class="text-end">Izin / Cuti Disetujui</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($rekap_bulanan as $rb): ?>
             <tr>
-                <td><?= htmlspecialchars($rb['nip_pegawai']) ?></td>
-                <td><?= htmlspecialchars($rb['nama_pegawai']) ?></td>
-                <td><?= htmlspecialchars($rb['jumlah_kehadiran']) ?></td>
-                <td><?= htmlspecialchars(gmdate('H:i:s', $rb['total_lateness'])) ?></td>
-                <td><?= htmlspecialchars(gmdate('H:i:s', $rb['total_hours_worked'])) ?></td>
-                <td><?= htmlspecialchars($rb['total_absences']) ?></td>
+              <td class="code-id"><?= esc($rb['nip_pegawai']) ?></td>
+              <td class="fw-medium"><?= esc($rb['nama_pegawai']) ?></td>
+              <td class="text-end tnum"><?= (int) $rb['jumlah_kehadiran'] ?> hari</td>
+              <td class="text-end tnum"><?= esc(gmdate('H:i:s', (int) $rb['total_lateness'])) ?></td>
+              <td class="text-end tnum"><?= esc(gmdate('H:i:s', (int) $rb['total_hours_worked'])) ?></td>
+              <td class="text-end tnum"><?= (int) $rb['total_absences'] ?></td>
             </tr>
-        <?php endforeach; ?>
-    </tbody>
-</table>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
+</div>
 
-<a href="<?= base_url('admin/rekap_bulanan/exportToCSV?month=' . $selected_month . '&year=' . $selected_year) ?>" class="btn btn-danger">Export to CSV</a>
-
-<?= $this->endSection(); ?>
+<?= $this->endSection() ?>
