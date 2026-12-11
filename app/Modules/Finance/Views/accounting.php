@@ -74,21 +74,35 @@
               <label class="form-label">Tanggal</label>
               <input type="date" name="journal_date" class="form-control tnum" value="<?= date('Y-m-d') ?>" required>
             </div>
+            <?php
+              $accPickerItems = array_values(array_map(static fn ($a) => [
+                  'value' => (string) $a['id'],
+                  'label' => $a['code'] . ' — ' . $a['name'],
+                  'sub'   => strtoupper((string) ($a['type'] ?? '')),
+                  'badge' => (string) ($a['code'] ?? ''),
+              ], $accounts));
+            ?>
             <div class="mb-3">
               <label class="form-label">Akun Debit</label>
-              <select name="debit_account_id" class="form-select" required>
-                <?php foreach ($accounts as $a): ?>
-                  <option value="<?= (int) $a['id'] ?>"><?= esc($a['code']) ?> — <?= esc($a['name']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'debit_account_id',
+                  'items'             => $accPickerItems,
+                  'placeholder'       => '-- Pilih Akun Debit --',
+                  'searchPlaceholder' => 'Cari kode atau nama akun COA...',
+                  'modalTitle'        => 'Pilih Akun Debit',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-3">
               <label class="form-label">Akun Kredit</label>
-              <select name="credit_account_id" class="form-select" required>
-                <?php foreach ($accounts as $a): ?>
-                  <option value="<?= (int) $a['id'] ?>"><?= esc($a['code']) ?> — <?= esc($a['name']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'credit_account_id',
+                  'items'             => $accPickerItems,
+                  'placeholder'       => '-- Pilih Akun Kredit --',
+                  'searchPlaceholder' => 'Cari kode atau nama akun COA...',
+                  'modalTitle'        => 'Pilih Akun Kredit',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-3">
               <label class="form-label">Nominal (Rp)</label>

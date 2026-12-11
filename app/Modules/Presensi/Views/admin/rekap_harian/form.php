@@ -11,19 +11,20 @@
           <div class="row g-3">
             <div class="col-md-6">
               <label class="form-label">Pegawai <span class="text-danger">*</span></label>
-              <?php $pegSel = (int) ($rekap_harian['id_pegawai'] ?? 0); ?>
-              <select name="id_pegawai" class="form-select" required>
-                <option value="">-- Pilih Pegawai --</option>
-                <?php foreach ($pegawai as $peg): ?>
-                  <option value="<?= (int) $peg['id'] ?>" <?= $pegSel === (int) $peg['id'] ? 'selected' : '' ?>>
-                    <?= esc($peg['nama']) ?> (<?= esc($peg['nip']) ?>)
-                  </option>
-                <?php endforeach; ?>
-              </select>
+              <?php $pegSel = (int) old('id_pegawai', $rekap_harian['id_pegawai'] ?? 0); ?>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'id_pegawai',
+                  'value'             => $pegSel > 0 ? (string) $pegSel : '',
+                  'items'             => erp_picker_pegawai($pegawai),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                  'modalTitle'        => 'Pilih Pegawai',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="col-md-6">
               <label class="form-label">Cabang / Lokasi Presensi <span class="text-danger">*</span></label>
-              <?php $lokSel = (int) ($rekap_harian['lokasi_presensi'] ?? 0); ?>
+              <?php $lokSel = (int) old('lokasi_presensi', $rekap_harian['lokasi_presensi'] ?? 0); ?>
               <select name="lokasi_presensi" class="form-select" required>
                 <?php foreach ($lokasiList as $lk): ?>
                   <option value="<?= (int) $lk['id'] ?>" <?= $lokSel === (int) $lk['id'] ? 'selected' : '' ?>><?= esc($lk['nama_lokasi']) ?></option>
@@ -32,29 +33,29 @@
             </div>
             <div class="col-md-6">
               <label class="form-label">Tanggal Masuk <span class="text-danger">*</span></label>
-              <input type="date" class="form-control tnum" name="tanggal_masuk" value="<?= esc($rekap_harian['tanggal_masuk'] ?? date('Y-m-d')) ?>" required>
+              <input type="date" class="form-control tnum" name="tanggal_masuk" value="<?= esc(old('tanggal_masuk', $rekap_harian['tanggal_masuk'] ?? date('Y-m-d'))) ?>" required>
             </div>
             <div class="col-md-6">
               <label class="form-label">Jam Masuk <span class="text-danger">*</span></label>
-              <input type="time" step="1" class="form-control tnum" name="jam_masuk" value="<?= esc($rekap_harian['jam_masuk'] ?? '09:00:00') ?>" required>
+              <input type="time" step="1" class="form-control tnum" name="jam_masuk" value="<?= esc(old('jam_masuk', $rekap_harian['jam_masuk'] ?? '09:00:00')) ?>" required>
             </div>
             <div class="col-12">
               <label class="form-label">Catatan Masuk</label>
-              <input type="text" class="form-control" name="catatan_masuk" value="<?= esc($rekap_harian['catatan_masuk'] ?? '') ?>" placeholder="Opsional...">
+              <input type="text" class="form-control" name="catatan_masuk" value="<?= esc(old('catatan_masuk', $rekap_harian['catatan_masuk'] ?? '')) ?>" placeholder="Opsional...">
             </div>
             <div class="col-md-6">
               <label class="form-label">Tanggal Keluar</label>
               <?php $tglKel = ($rekap_harian['tanggal_keluar'] ?? '') === '0000-00-00' ? '' : ($rekap_harian['tanggal_keluar'] ?? ''); ?>
-              <input type="date" class="form-control tnum" name="tanggal_keluar" value="<?= esc($tglKel) ?>">
+              <input type="date" class="form-control tnum" name="tanggal_keluar" value="<?= esc(old('tanggal_keluar', $tglKel)) ?>">
             </div>
             <div class="col-md-6">
               <label class="form-label">Jam Keluar</label>
               <?php $jamKel = ($rekap_harian['jam_keluar'] ?? '') === '00:00:00' ? '' : ($rekap_harian['jam_keluar'] ?? ''); ?>
-              <input type="time" step="1" class="form-control tnum" name="jam_keluar" value="<?= esc($jamKel) ?>">
+              <input type="time" step="1" class="form-control tnum" name="jam_keluar" value="<?= esc(old('jam_keluar', $jamKel)) ?>">
             </div>
             <div class="col-12">
               <label class="form-label">Catatan Keluar</label>
-              <input type="text" class="form-control" name="catatan_keluar" value="<?= esc($rekap_harian['catatan_keluar'] ?? '') ?>" placeholder="Opsional...">
+              <input type="text" class="form-control" name="catatan_keluar" value="<?= esc(old('catatan_keluar', $rekap_harian['catatan_keluar'] ?? '')) ?>" placeholder="Opsional...">
             </div>
           </div>
 

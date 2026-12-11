@@ -23,6 +23,17 @@
           <dt>Jam Keluar</dt><dd class="tnum"><?= (! empty($rekap_harian['jam_keluar']) && $rekap_harian['jam_keluar'] !== '00:00:00') ? esc($rekap_harian['jam_keluar']) : '—' ?></dd>
           <dt>Durasi Kerja</dt><dd class="tnum"><?= esc($rekap_harian['durasi']) ?></dd>
           <dt>Catatan Keluar</dt><dd><?= esc($rekap_harian['catatan_keluar'] ?: '—') ?></dd>
+          <dt>Verifikasi Wajah</dt>
+          <dd>
+            <?php if (! empty($rekap_harian['face_verified'])): ?>
+              <?= erp_status_tag('disetujui', 'Terverifikasi (' . number_format((float) ($rekap_harian['face_confidence'] ?? 0), 1) . '%)') ?>
+              <?php if (! empty($rekap_harian['liveness_passed'])): ?>
+                <span class="ms-1" style="font-size: 12px; color: var(--erp-text-muted);">· Liveness Lulus</span>
+              <?php endif; ?>
+            <?php else: ?>
+              <?= erp_status_tag('draft', 'Manual / Belum Biometrik') ?>
+            <?php endif; ?>
+          </dd>
         </dl>
       </div>
     </div>

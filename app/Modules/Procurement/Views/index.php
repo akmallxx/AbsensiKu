@@ -107,12 +107,14 @@
             <?= csrf_field() ?>
             <div class="mb-3">
               <label class="form-label">Vendor</label>
-              <select name="partner_id" class="form-select" required>
-                <option value="">-- Pilih Vendor --</option>
-                <?php foreach ($vendors as $v): ?>
-                  <option value="<?= (int) $v['id'] ?>"><?= esc($v['name']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'partner_id',
+                  'items'             => erp_picker_partners($vendors),
+                  'placeholder'       => '-- Pilih Vendor --',
+                  'searchPlaceholder' => 'Cari nama vendor atau kode...',
+                  'modalTitle'        => 'Pilih Vendor PO',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-3">
               <label class="form-label">Dari PR Disetujui (Opsional)</label>

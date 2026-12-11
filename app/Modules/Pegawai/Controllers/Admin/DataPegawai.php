@@ -5,6 +5,7 @@ namespace Modules\Pegawai\Controllers\Admin;
 use App\Controllers\BaseController;
 use App\Core\AuditService;
 use App\Core\CodeGeneratorService;
+use App\Core\FaceVerificationService;
 use Modules\Auth\Models\UserModel;
 use Modules\Jabatan\Models\JabatanModel;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
@@ -79,6 +80,8 @@ class DataPegawai extends BaseController
             'leaveBalance' => [],
             'assets'       => [],
             'salaryItems'  => [],
+            'payComponents'=> [],
+            'faceProfiles' => FaceVerificationService::getActiveProfiles((int) $id, $db),
         ];
 
         if ($db->tableExists('org_departments') && ! empty($pegawai['id_department'])) {
@@ -107,9 +110,20 @@ class DataPegawai extends BaseController
         }
         if ($db->tableExists('pay_employee_salaries')) {
             $extra['salaryItems'] = $db->table('pay_employee_salaries es')
-                ->select('es.*, pc.name as component_name, pc.type as component_type')
+                ->select('es.*, pc.code as component_code, pc.name as component_name, pc.type as component_type, pc.is_basic')
                 ->join('pay_components pc', 'pc.id = es.component_id')
                 ->where('es.id_pegawai', $id)
+                ->orderBy('pc.is_basic', 'DESC')
+                ->orderBy('pc.type', 'ASC')
+                ->get()
+                ->getResultArray();
+        }
+        if ($db->tableExists('pay_components')) {
+            $extra['payComponents'] = $db->table('pay_components')
+                ->where('is_active', 1)
+                ->orderBy('is_basic', 'DESC')
+                ->orderBy('type', 'ASC')
+                ->orderBy('code', 'ASC')
                 ->get()
                 ->getResultArray();
         }
@@ -125,6 +139,33 @@ class DataPegawai extends BaseController
             'pegawai'         => $pegawai,
             'extra'           => $extra,
         ]);
+    }
+
+    public function saveFace($id)
+    {
+        $pegawai = (new PegawaiModel())->find((int) $id);
+        if (! $pegawai) {
+            return redirect()->to(base_url('admin/data_pegawai'))->with('error', 'Pegawai tidak ditemukan.');
+        }
+
+        $descriptor = FaceVerificationService::parseDescriptor($this->request->getPost('descriptor_json'));
+        $label      = (string) $this->request->getPost('label');
+        $sample     = (string) $this->request->getPost('sample_image');
+        $res        = FaceVerificationService::saveProfile((int) $id, $label, $descriptor, $sample, (int) session()->get('user_id'));
+
+        if (! $res['ok']) {
+            return redirect()->to(base_url('admin/data_pegawai/detail/' . $id . '?tab=wajah'))->with('error', $res['error']);
+        }
+
+        return redirect()->to(base_url('admin/data_pegawai/detail/' . $id . '?tab=wajah'))->with('success', 'Sampel wajah pegawai berhasil didaftarkan.');
+    }
+
+    public function deleteFace($id, $faceId)
+    {
+        $ok = FaceVerificationService::deleteProfile((int) $faceId, (int) $id);
+
+        return redirect()->to(base_url('admin/data_pegawai/detail/' . $id . '?tab=wajah'))
+            ->with($ok ? 'success' : 'error', $ok ? 'Sampel wajah dihapus.' : 'Sampel wajah tidak ditemukan.');
     }
 
     public function generateNIP(): string
@@ -251,7 +292,7 @@ class DataPegawai extends BaseController
                 $pegawaiData[$intCol] = $val ? (int) $val : null;
             }
         }
-        foreach (['email', 'employment_status', 'join_date'] as $strCol) {
+        foreach (['email', 'employment_status', 'join_date', 'bank_name', 'bank_account_no', 'bank_account_name'] as $strCol) {
             if ($db->fieldExists($strCol, 'mst_pegawai')) {
                 $val = trim((string) $this->request->getPost($strCol));
                 $pegawaiData[$strCol] = $val !== '' ? $val : null;

@@ -30,12 +30,14 @@
             <div class="col-md-6">
               <label class="form-label">Kepala Departemen</label>
               <?php $hdSel = (int) ($department['head_pegawai_id'] ?? 0); ?>
-              <select name="head_pegawai_id" class="form-select">
-                <option value="">-- Pilih Pegawai --</option>
-                <?php foreach ($pegawaiList as $p): ?>
-                  <option value="<?= (int) $p['id'] ?>" <?= $hdSel === (int) $p['id'] ? 'selected' : '' ?>><?= esc($p['nama']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'head_pegawai_id',
+                  'value'             => $hdSel > 0 ? (string) $hdSel : '',
+                  'items'             => erp_picker_pegawai($pegawaiList),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP kepala departemen...',
+                  'modalTitle'        => 'Pilih Kepala Departemen',
+              ]) ?>
             </div>
           </div>
 

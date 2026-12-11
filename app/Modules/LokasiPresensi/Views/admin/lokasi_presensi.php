@@ -125,4 +125,73 @@
   <?php endif; ?>
 </div>
 
+<!-- Kalender Hari Libur & Cuti Bersama -->
+<div class="row g-3 mt-1 align-items-start">
+  <div class="col-lg-8">
+    <div class="erp-panel">
+      <div class="erp-panel__header">
+        <h2 class="erp-panel__title">Kalender Hari Libur &amp; Tanggal Merah (<?= count($holidays ?? []) ?>)</h2>
+        <span style="font-size: 12px; color: var(--erp-text-muted);">Tanggal libur di bawah tidak akan dihitung Alpha maupun hari kerja Payroll</span>
+      </div>
+      <?php if (empty($holidays)): ?>
+        <?= view('components/empty_state', [
+            'emptyIcon'  => 'calendar',
+            'emptyTitle' => 'Belum ada hari libur terdaftar',
+            'emptyDesc'  => 'Tambahkan tanggal merah nasional atau libur khusus cabang melalui form di kanan.',
+        ]) ?>
+      <?php else: ?>
+        <div class="erp-table-wrap">
+          <table class="erp-table">
+            <thead><tr><th>Tanggal</th><th>Nama Libur</th><th>Berlaku Untuk</th><th class="text-end">Aksi</th></tr></thead>
+            <tbody>
+              <?php foreach ($holidays as $h): ?>
+                <tr>
+                  <td class="tnum fw-medium"><?= erp_date($h['holiday_date']) ?></td>
+                  <td><?= esc($h['name']) ?></td>
+                  <td><?= esc($h['branch_name'] ?: 'Semua Cabang (Nasional)') ?></td>
+                  <td class="text-end">
+                    <form method="post" action="<?= base_url('admin/lokasi_presensi/holidays/delete/' . $h['id']) ?>" class="d-inline" onsubmit="return confirm('Hapus hari libur ini?')">
+                      <?= csrf_field() ?>
+                      <button type="submit" class="btn-icon text-danger" title="Hapus Libur"><?= erp_icon('trash', 14) ?></button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="erp-panel">
+      <div class="erp-panel__header"><h2 class="erp-panel__title">Tambah Hari Libur</h2></div>
+      <div class="erp-panel__body">
+        <form method="post" action="<?= base_url('admin/lokasi_presensi/holidays/save') ?>">
+          <?= csrf_field() ?>
+          <div class="mb-2">
+            <label class="form-label">Tanggal Libur <span class="text-danger">*</span></label>
+            <input type="date" name="holiday_date" class="form-control tnum" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Keterangan / Nama Libur <span class="text-danger">*</span></label>
+            <input type="text" name="name" class="form-control" placeholder="Misal: Hari Natal / Cuti Bersama" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Lingkup Cabang</label>
+            <select name="branch_id" class="form-select">
+              <option value="">Semua Cabang (Nasional)</option>
+              <?php foreach ($lokasi_presensi as $lk): ?>
+                <option value="<?= (int) $lk['id'] ?>"><?= esc($lk['nama_lokasi']) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary w-100"><?= erp_icon('plus', 14) ?> Tambah Hari Libur</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
 <?= $this->endSection() ?>

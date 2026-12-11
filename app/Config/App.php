@@ -185,6 +185,22 @@ class App extends BaseConfig
      */
     public array $proxyIPs = [];
 
+    public function __construct()
+    {
+        parent::__construct();
+
+        // Allow comma-separated reverse proxy CIDR list via env (e.g. "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
+        $rawProxyIps = trim((string) (getenv('app.proxyIPs') ?: getenv('APP_PROXY_IPS') ?: ''));
+        if ($rawProxyIps !== '' && $this->proxyIPs === []) {
+            foreach (explode(',', $rawProxyIps) as $cidr) {
+                $clean = trim($cidr);
+                if ($clean !== '') {
+                    $this->proxyIPs[$clean] = 'X-Forwarded-For';
+                }
+            }
+        }
+    }
+
     /**
      * --------------------------------------------------------------------------
      * Content Security Policy

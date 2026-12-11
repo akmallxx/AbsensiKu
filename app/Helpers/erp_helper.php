@@ -81,15 +81,91 @@ if (! function_exists('erp_company')) {
     }
 }
 
-if (! function_exists('erp_logo_url')) {
-    function erp_logo_url(?string $filename): ?string
+if (! function_exists('erp_upload_url')) {
+    function erp_upload_url(?string $filename, string $subdir = 'uploads/logos'): ?string
     {
         $clean = basename(trim((string) $filename));
         if ($clean === '') {
             return null;
         }
 
-        return base_url('uploads/logos/' . $clean);
+        return base_url(trim($subdir, '/') . '/' . $clean);
+    }
+}
+
+if (! function_exists('erp_logo_url')) {
+    function erp_logo_url(?string $filename): ?string
+    {
+        return erp_upload_url($filename, 'uploads/logos');
+    }
+}
+
+if (! function_exists('erp_signers')) {
+    /**
+     * Returns active authorized company signers, optionally prioritized by role_scope.
+     *
+     * @return list<array<string, mixed>>
+     */
+    function erp_signers(?string $scope = null): array
+    {
+        try {
+            $db = \Config\Database::connect();
+            if ($db->tableExists('org_signers')) {
+                $rows = $db->table('org_signers')
+                    ->where('is_active', 1)
+                    ->orderBy('is_default', 'DESC')
+                    ->orderBy('name', 'ASC')
+                    ->get()
+                    ->getResultArray();
+                if ($scope !== null && $scope !== '' && $rows !== []) {
+                    usort($rows, static function (array $a, array $b) use ($scope): int {
+                        $sa = ($a['role_scope'] ?? '') === $scope ? 0 : (($a['role_scope'] ?? '') === 'all' ? 1 : 2);
+                        $sb = ($b['role_scope'] ?? '') === $scope ? 0 : (($b['role_scope'] ?? '') === 'all' ? 1 : 2);
+                        if ($sa !== $sb) {
+                            return $sa <=> $sb;
+                        }
+                        return ((int) ($b['is_default'] ?? 0)) <=> ((int) ($a['is_default'] ?? 0));
+                    });
+                }
+                return $rows;
+            }
+        } catch (\Throwable $e) {
+            // Fallback below
+        }
+
+        return [];
+    }
+}
+
+if (! function_exists('erp_default_signer')) {
+    /**
+     * Returns the best-matching authorized signer for a given scope (executive/hr/finance/legal).
+     *
+     * @return array<string, mixed>
+     */
+    function erp_default_signer(?string $scope = null): array
+    {
+        $signers = erp_signers($scope);
+        if ($signers !== []) {
+            return $signers[0];
+        }
+
+        $company = erp_company();
+        $name    = trim((string) ($company['director_name'] ?? ''))
+            ?: trim((string) ($company['signer_name'] ?? ''))
+            ?: ($company['name'] ?? 'Direktur Utama');
+        $title   = trim((string) ($company['director_title'] ?? ''))
+            ?: trim((string) ($company['signer_title'] ?? ''))
+            ?: 'Direktur Utama';
+
+        return [
+            'id'              => null,
+            'name'            => $name,
+            'title'           => $title,
+            'identity_no'     => '',
+            'role_scope'      => 'all',
+            'signature_image' => null,
+        ];
     }
 }
 
@@ -173,17 +249,22 @@ if (! function_exists('erp_status_tag')) {
             'posted'       => ['success', 'Posted'],
             'received'     => ['success', 'Diterima'],
             'tersedia'     => ['success', 'Tersedia'],
-            'menunggu'     => ['warning', 'Menunggu'],
-            'pending'      => ['warning', 'Menunggu'],
-            'terlambat'    => ['warning', 'Terlambat'],
-            'partial'      => ['warning', 'Sebagian'],
-            'dipinjam'     => ['info', 'Digunakan'],
-            'assigned'     => ['info', 'Digunakan'],
-            'locked'       => ['info', 'Terkunci'],
-            'ordered'      => ['info', 'Dipesan'],
-            'sent'         => ['info', 'Terkirim'],
-            'draft'        => ['neutral', 'Draft'],
-            'nonaktif'     => ['neutral', 'Nonaktif'],
+            'menunggu'       => ['warning', 'Menunggu'],
+            'pending'        => ['warning', 'Menunggu'],
+            'terlambat'      => ['warning', 'Terlambat'],
+            'belum presensi' => ['warning', 'Belum Presensi'],
+            'partial'        => ['warning', 'Sebagian'],
+            'dipinjam'       => ['info', 'Digunakan'],
+            'assigned'       => ['info', 'Digunakan'],
+            'izin'           => ['info', 'Izin / Cuti'],
+            'izin / cuti'    => ['info', 'Izin / Cuti'],
+            'locked'         => ['info', 'Terkunci'],
+            'ordered'        => ['info', 'Dipesan'],
+            'sent'           => ['info', 'Terkirim'],
+            'draft'          => ['neutral', 'Draft'],
+            'libur'          => ['neutral', 'Libur'],
+            'belum aktif'    => ['neutral', 'Belum Aktif'],
+            'nonaktif'       => ['neutral', 'Nonaktif'],
             'inactive'     => ['neutral', 'Nonaktif'],
             'retired'      => ['neutral', 'Dihentikan'],
             'ditolak'      => ['danger', 'Ditolak'],
@@ -262,5 +343,57 @@ if (! function_exists('erp_icon')) {
         $cls  = $class !== '' ? ' class="erp-icon ' . esc($class) . '"' : ' class="erp-icon"';
 
         return '<svg xmlns="http://www.w3.org/2000/svg" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' . $cls . '>' . $body . '</svg>';
+    }
+}
+
+if (! function_exists('erp_picker_pegawai')) {
+    /**
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return list<array<string, mixed>>
+     */
+    function erp_picker_pegawai(array $rows): array
+    {
+        return array_values(array_map(static fn ($p) => [
+            'value' => (string) ($p['id'] ?? ''),
+            'label' => (string) ($p['nama'] ?? '-'),
+            'sub'   => implode(' · ', array_filter([$p['nip'] ?? null, $p['jabatan'] ?? null])),
+            'badge' => (string) ($p['nip'] ?? ''),
+            'meta'  => [
+                'name'    => (string) ($p['nama'] ?? ''),
+                'role'    => (string) ($p['jabatan'] ?? 'Pegawai'),
+                'address' => (string) ($p['alamat'] ?? ''),
+                'tax'     => (string) ($p['nip'] ?? ''),
+            ],
+        ], $rows));
+    }
+}
+
+if (! function_exists('erp_picker_partners')) {
+    /**
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return list<array<string, mixed>>
+     */
+    function erp_picker_partners(array $rows): array
+    {
+        return array_values(array_map(static fn ($pt) => [
+            'value' => (string) ($pt['id'] ?? ''),
+            'label' => (string) ($pt['name'] ?? '-'),
+            'sub'   => implode(' · ', array_filter([
+                ! empty($pt['pic_name']) ? 'PIC: ' . $pt['pic_name'] . (! empty($pt['pic_title']) ? ' (' . $pt['pic_title'] . ')' : '') : null,
+                $pt['code'] ?? null,
+                $pt['email'] ?? null,
+                $pt['address'] ?? null,
+            ])),
+            'badge' => strtoupper((string) ($pt['partner_type'] ?? 'MITRA')),
+            'meta'  => [
+                'name'      => (string) ($pt['name'] ?? ''),
+                'pic_name'  => (string) ($pt['pic_name'] ?? ''),
+                'pic_title' => (string) ($pt['pic_title'] ?? ''),
+                'address'   => (string) ($pt['address'] ?? ''),
+                'tax'       => (string) ($pt['tax_id'] ?? ''),
+            ],
+        ], $rows));
     }
 }

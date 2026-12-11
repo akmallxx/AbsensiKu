@@ -11,13 +11,22 @@
     </div>
   </div>
   <div class="erp-metric-cell">
-    <div class="erp-metric-label">Hadir Hari Ini</div>
+    <div class="erp-metric-label">Hadir / Belum Absen Hari Ini</div>
     <div class="erp-metric-value"><?= (int) $total_presensi ?> <span style="font-size: 13px; font-weight: 500; color: var(--erp-text-muted);">/ <?= (int) $total_pegawai ?></span></div>
-    <div class="erp-metric-meta"><?= erp_date($today) ?></div>
+    <div class="erp-metric-meta">
+      <a href="<?= base_url('admin/rekap_harian') ?>" class="text-decoration-none" style="color: <?= ((int) ($alpha_hari_ini ?? 0) + (int) ($belum_masuk_hari_ini ?? 0)) > 0 ? 'var(--erp-warning)' : 'var(--erp-text-muted)' ?>;">
+        <?= (int) ($izin_hari_ini ?? 0) ?> izin · <?= (int) ($alpha_hari_ini ?? 0) + (int) ($belum_masuk_hari_ini ?? 0) ?> belum masuk/alpha
+      </a>
+    </div>
   </div>
   <div class="erp-metric-cell">
-    <div class="erp-metric-label">Terlambat Bulan Ini</div>
-    <div class="erp-metric-value"><?= (int) $total_alpha ?></div>
+    <div class="erp-metric-label">Terlambat / Alpha Bulan Ini</div>
+    <div class="erp-metric-value">
+      <?= (int) $total_alpha ?>x
+      <?php if ((int) ($alpha_bulan_ini ?? 0) > 0): ?>
+        <span style="font-size: 13px; font-weight: 600; color: var(--erp-danger);"> · <?= (int) $alpha_bulan_ini ?> Alpha</span>
+      <?php endif; ?>
+    </div>
     <div class="erp-metric-meta">
       <a href="<?= base_url('admin/rekap_bulanan') ?>" class="text-decoration-none" style="color: var(--erp-text-secondary);">Lihat rekap bulanan</a>
     </div>

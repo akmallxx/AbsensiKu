@@ -22,4 +22,7 @@ $routes->group('admin', ['filter' => 'AdminFilter'], function ($routes) {
 
 $routes->group('', ['filter' => 'PegawaiFilter'], function ($routes) {
     $routes->get('rekap_presensi', '\Modules\Presensi\Controllers\Pegawai\RekapPresensi::index');
+    $routes->get('my/corrections', '\Modules\Presensi\Controllers\Pegawai\Corrections::index');
+    $routes->post('my/corrections/save', '\Modules\Presensi\Controllers\Pegawai\Corrections::save');
+    $routes->post('my/corrections/delete/(:segment)', '\Modules\Presensi\Controllers\Pegawai\Corrections::delete/$1');
 });

@@ -5,6 +5,7 @@ namespace Modules\LokasiPresensi\Controllers\Admin;
 use App\Controllers\BaseController;
 use App\Core\AuditService;
 use App\Core\FileUploadService;
+use App\Core\GeoService;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
 
 class LokasiPresensi extends BaseController
@@ -13,13 +14,22 @@ class LokasiPresensi extends BaseController
     {
         $db                  = \Config\Database::connect();
         $lokasiPresensiModel = new LokasiPresensiModel();
+        $holidays            = $db->tableExists('hr_holidays')
+            ? $db->table('hr_holidays h')
+                ->select('h.*, lp.nama_lokasi as branch_name')
+                ->join('mst_lokasi_presensi lp', 'lp.id = h.branch_id', 'left')
+                ->orderBy('h.holiday_date', 'DESC')
+                ->get()
+                ->getResultArray()
+            : [];
 
         return view('Modules\LokasiPresensi\Views\admin\lokasi_presensi', [
             'title'           => 'Perusahaan & Cabang',
-            'subtitle'        => 'Profil perusahaan aktif serta daftar cabang dan geofence presensi.',
+            'subtitle'        => 'Profil perusahaan aktif, hari kerja cabang, kalender libur, serta geofence presensi.',
             'company'         => erp_company(),
             'hasOrgTables'    => $db->tableExists('org_companies'),
             'lokasi_presensi' => $lokasiPresensiModel->orderBy('id', 'ASC')->findAll(),
+            'holidays'        => $holidays,
         ]);
     }
 
@@ -97,16 +107,36 @@ class LokasiPresensi extends BaseController
             (bool) $this->request->getPost('remove_logo')
         );
 
+        $parsedLat = GeoService::parseCoordinate($this->request->getPost('latitude'), -90.0, 90.0);
+        $parsedLng = GeoService::parseCoordinate($this->request->getPost('longitude'), -180.0, 180.0);
+        $radius    = (int) $this->request->getPost('radius');
+
+        if (! GeoService::isValidPair($parsedLat, $parsedLng)) {
+            return redirect()->back()->withInput()->with('error', 'Koordinat Latitude/Longitude tidak valid (rentang -90..90 dan -180..180, bukan 0,0).');
+        }
+        if ($radius < 1) {
+            return redirect()->back()->withInput()->with('error', 'Radius presensi minimal 1 meter.');
+        }
+
+        $workDaysPost = $this->request->getPost('work_days');
+        $workDaysVal  = null;
+        if (is_array($workDaysPost) && $workDaysPost !== []) {
+            $cleanDays   = array_values(array_unique(array_filter(array_map('intval', $workDaysPost), static fn ($d) => $d >= 1 && $d <= 7)));
+            sort($cleanDays);
+            $workDaysVal = $cleanDays !== [] ? implode(',', $cleanDays) : null;
+        }
+
         $saveData = [
             'nama_lokasi'   => trim((string) $this->request->getPost('nama_lokasi')),
             'alamat_lokasi' => trim((string) $this->request->getPost('alamat_lokasi')),
             'tipe_lokasi'   => trim((string) $this->request->getPost('tipe_lokasi')),
-            'latitude'      => trim((string) $this->request->getPost('latitude')),
-            'longitude'     => trim((string) $this->request->getPost('longitude')),
-            'radius'        => (int) $this->request->getPost('radius'),
+            'latitude'      => (string) $parsedLat,
+            'longitude'     => (string) $parsedLng,
+            'radius'        => $radius,
             'zona_waktu'    => trim((string) $this->request->getPost('zona_waktu')),
             'jam_masuk'     => trim((string) $this->request->getPost('jam_masuk')),
             'jam_pulang'    => trim((string) $this->request->getPost('jam_pulang')),
+            'work_days'     => $workDaysVal,
         ];
         if ($db->fieldExists('logo', 'mst_lokasi_presensi')) {
             $saveData['logo'] = $logoFilename !== '' ? $logoFilename : null;
@@ -169,5 +199,40 @@ class LokasiPresensi extends BaseController
         }
 
         return redirect()->to(base_url('admin/lokasi_presensi'))->with('error', 'Data cabang tidak ditemukan.');
+    }
+
+    public function saveHoliday()
+    {
+        $db   = \Config\Database::connect();
+        $date = trim((string) $this->request->getPost('holiday_date'));
+        $name = trim((string) $this->request->getPost('name'));
+        if ($date === '' || $name === '') {
+            return redirect()->to(base_url('admin/lokasi_presensi'))->with('error', 'Tanggal dan nama hari libur wajib diisi.');
+        }
+
+        $branchId = $this->request->getPost('branch_id') ? (int) $this->request->getPost('branch_id') : null;
+        $db->table('hr_holidays')->insert([
+            'holiday_date' => $date,
+            'name'         => $name,
+            'branch_id'    => $branchId,
+            'is_active'    => 1,
+            'created_at'   => date('Y-m-d H:i:s'),
+        ]);
+
+        AuditService::log('create', 'hr_holidays', (int) $db->insertID(), "Tambah hari libur {$date}: {$name}");
+
+        return redirect()->to(base_url('admin/lokasi_presensi'))->with('success', "Hari libur {$name} ({$date}) berhasil ditambahkan.");
+    }
+
+    public function deleteHoliday($id)
+    {
+        $db  = \Config\Database::connect();
+        $row = $db->table('hr_holidays')->where('id', (int) $id)->get()->getRowArray();
+        if ($row) {
+            $db->table('hr_holidays')->where('id', (int) $id)->delete();
+            AuditService::log('delete', 'hr_holidays', (int) $id, 'Hapus hari libur: ' . $row['name']);
+        }
+
+        return redirect()->to(base_url('admin/lokasi_presensi'))->with('success', 'Hari libur berhasil dihapus.');
     }
 }

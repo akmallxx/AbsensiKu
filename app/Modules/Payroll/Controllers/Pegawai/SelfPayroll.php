@@ -36,7 +36,7 @@ class SelfPayroll extends BaseController
         $pegawaiId = (int) session()->get('id_pegawai');
 
         $item = $db->table('pay_run_items pri')
-            ->select('pri.*, pr.run_code, pr.period_month, pr.period_year, pr.status as run_status, p.nip, p.nama, p.jabatan, lp.nama_lokasi')
+            ->select('pri.*, pr.run_code, pr.period_month, pr.period_year, pr.status as run_status, p.nip, p.nama, p.jabatan, p.bank_name, p.bank_account_no, p.bank_account_name, lp.nama_lokasi')
             ->join('pay_runs pr', 'pr.id = pri.payroll_run_id')
             ->join('mst_pegawai p', 'p.id = pri.id_pegawai')
             ->join('mst_lokasi_presensi lp', 'lp.id = p.lokasi_presensi', 'left')

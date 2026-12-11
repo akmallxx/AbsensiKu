@@ -98,6 +98,31 @@
           </div>
         </div>
       </div>
+
+      <div class="erp-panel mb-3">
+        <div class="erp-panel__header d-flex justify-content-between align-items-center">
+          <h2 class="erp-panel__title">Rekening Transfer Gaji</h2>
+          <?php if (! empty($pegawai['id'])): ?>
+            <a href="<?= base_url('admin/data_pegawai/detail/' . $pegawai['id'] . '?tab=gaji') ?>" class="btn btn-outline-secondary btn-sm">Atur Komponen Gaji &rarr;</a>
+          <?php endif; ?>
+        </div>
+        <div class="erp-panel__body">
+          <div class="row g-2">
+            <div class="col-md-4">
+              <label class="form-label">Nama Bank</label>
+              <input type="text" name="bank_name" class="form-control" placeholder="BCA / Mandiri / BRI" value="<?= esc(old('bank_name', $pegawai['bank_name'] ?? '')) ?>">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Nomor Rekening</label>
+              <input type="text" name="bank_account_no" class="form-control code-id" value="<?= esc(old('bank_account_no', $pegawai['bank_account_no'] ?? '')) ?>">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Atas Nama</label>
+              <input type="text" name="bank_account_name" class="form-control" value="<?= esc(old('bank_account_name', $pegawai['bank_account_name'] ?? '')) ?>">
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="col-lg-5">

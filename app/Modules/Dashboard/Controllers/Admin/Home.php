@@ -18,29 +18,35 @@ class Home extends BaseController
         $monthPrefix  = date('Y-m');
 
         $pegawaiBuilder = $db->table('mst_pegawai p')
+            ->select('p.id, p.nip, p.nama, p.lokasi_presensi, p.join_date')
             ->join('mst_users u', 'u.id_pegawai = p.id', 'left')
             ->where('u.status', 'Aktif');
         if ($activeBranch) {
             $pegawaiBuilder->where('p.lokasi_presensi', $activeBranch);
         }
-        $totalPegawai = $pegawaiBuilder->countAllResults();
+        $activeEmployees = $pegawaiBuilder->get()->getResultArray();
+        $totalPegawai    = count($activeEmployees);
 
-        $hadirBuilder = $db->table('dat_presensi pr')
-            ->where('pr.tanggal_masuk', $today);
-        if ($activeBranch) {
-            $hadirBuilder->where('pr.lokasi_presensi', $activeBranch);
-        }
-        $hadirHariIni = $hadirBuilder->countAllResults();
+        $todayStats  = \App\Core\AttendancePolicyService::summarizePeriodForEmployees($activeEmployees, $today, $today, $db);
+        $monthStats  = \App\Core\AttendancePolicyService::summarizePeriodForEmployees($activeEmployees, $monthPrefix . '-01', date('Y-m-t'), $db);
 
-        $lateBuilder = $db->table('dat_presensi pr')
-            ->join('mst_lokasi_presensi lp', 'lp.id = pr.lokasi_presensi', 'left')
-            ->where('pr.tanggal_masuk >=', $monthPrefix . '-01')
-            ->where('pr.tanggal_masuk <=', date('Y-m-t'))
-            ->where('pr.jam_masuk > lp.jam_masuk');
-        if ($activeBranch) {
-            $lateBuilder->where('pr.lokasi_presensi', $activeBranch);
+        $hadirHariIni       = 0;
+        $izinHariIni        = 0;
+        $alphaHariIni       = 0;
+        $belumMasukHariIni  = 0;
+        foreach ($todayStats as $st) {
+            $hadirHariIni      += (int) $st['attendance_days'];
+            $izinHariIni       += (int) $st['leave_days'];
+            $alphaHariIni      += (int) $st['alpha_days'];
+            $belumMasukHariIni += (int) $st['pending_days'];
         }
-        $terlambatBulanIni = $lateBuilder->countAllResults();
+
+        $terlambatBulanIni = 0;
+        $alphaBulanIni     = 0;
+        foreach ($monthStats as $st) {
+            $terlambatBulanIni += (int) $st['late_count'];
+            $alphaBulanIni     += (int) $st['alpha_days'];
+        }
 
         $pendingIzinBuilder = $db->table('dat_ketidakhadiran kh')
             ->join('mst_pegawai p', 'p.id = kh.id_pegawai', 'left')
@@ -90,12 +96,16 @@ class Home extends BaseController
         ];
 
         return view('Modules\Dashboard\Views\admin\index', [
-            'title'             => 'Dashboard Operasional',
-            'subtitle'          => 'Ringkasan kehadiran, persetujuan tertunda, dan aktivitas operasional perusahaan.',
-            'total_pegawai'     => $totalPegawai,
-            'total_presensi'    => $hadirHariIni,
-            'total_alpha'       => $terlambatBulanIni,
-            'ketidakhadiran'    => $pendingIzinCount,
+            'title'               => 'Dashboard Operasional',
+            'subtitle'            => 'Ringkasan kehadiran, ketidakhadiran/Alpha, persetujuan tertunda, dan aktivitas operasional perusahaan.',
+            'total_pegawai'       => $totalPegawai,
+            'total_presensi'      => $hadirHariIni,
+            'izin_hari_ini'       => $izinHariIni,
+            'alpha_hari_ini'      => $alphaHariIni,
+            'belum_masuk_hari_ini'=> $belumMasukHariIni,
+            'total_alpha'         => $terlambatBulanIni,
+            'alpha_bulan_ini'     => $alphaBulanIni,
+            'ketidakhadiran'      => $pendingIzinCount,
             'pendingIzinList'   => $pendingIzinList,
             'recentPresensi'    => $recentPresensi,
             'erpSummary'        => $erpSummary,

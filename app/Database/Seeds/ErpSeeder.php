@@ -45,10 +45,13 @@ class ErpSeeder extends Seeder
             ['code' => 'procurement.view',   'module' => 'Procurement',  'label' => 'Lihat PR & PO'],
             ['code' => 'procurement.manage', 'module' => 'Procurement',  'label' => 'Buat PO & Terima Barang'],
             ['code' => 'procurement.approve','module' => 'Procurement',  'label' => 'Setujui Purchase Request'],
-            ['code' => 'assets.view',        'module' => 'Assets',       'label' => 'Lihat Aset & Stok'],
-            ['code' => 'assets.manage',      'module' => 'Assets',       'label' => 'Kelola Aset & Mutasi Stok'],
-            ['code' => 'org.manage',         'module' => 'Organization', 'label' => 'Kelola Perusahaan, Cabang & Jabatan'],
-            ['code' => 'system.rbac',        'module' => 'System',       'label' => 'Kelola RBAC, Audit & API Token'],
+            ['code' => 'assets.view',         'module' => 'Assets',       'label' => 'Lihat Aset & Stok'],
+            ['code' => 'assets.manage',       'module' => 'Assets',       'label' => 'Kelola Aset & Mutasi Stok'],
+            ['code' => 'documents.view',      'module' => 'Documents',    'label' => 'Lihat Arsip & Cetak Dokumen'],
+            ['code' => 'documents.manage',    'module' => 'Documents',    'label' => 'Buat Dokumen & Kelola Template'],
+            ['code' => 'documents.letterhead','module' => 'Documents',    'label' => 'Atur Kop Surat & Penandatangan'],
+            ['code' => 'org.manage',          'module' => 'Organization', 'label' => 'Kelola Perusahaan, Cabang & Jabatan'],
+            ['code' => 'system.rbac',         'module' => 'System',       'label' => 'Kelola RBAC, Audit & API Token'],
         ];
         foreach ($permissions as $p) {
             if (! $this->db->table('sys_permissions')->where('code', $p['code'])->get()->getRowArray()) {
@@ -58,9 +61,9 @@ class ErpSeeder extends Seeder
 
         // Map role permissions for non-super-admin roles if empty
         $roleMap = [
-            'hr_manager' => ['dashboard.admin', 'hr.employee.view', 'hr.employee.manage', 'attendance.manage', 'leave.approve', 'payroll.view', 'payroll.manage', 'org.manage'],
-            'finance_manager' => ['dashboard.admin', 'payroll.view', 'payroll.approve', 'finance.view', 'finance.manage', 'procurement.view', 'procurement.approve'],
-            'operations_manager' => ['dashboard.admin', 'procurement.view', 'procurement.manage', 'procurement.approve', 'assets.view', 'assets.manage', 'attendance.manage'],
+            'hr_manager' => ['dashboard.admin', 'hr.employee.view', 'hr.employee.manage', 'attendance.manage', 'leave.approve', 'payroll.view', 'payroll.manage', 'documents.view', 'documents.manage', 'org.manage'],
+            'finance_manager' => ['dashboard.admin', 'hr.employee.view', 'payroll.view', 'payroll.approve', 'finance.view', 'finance.manage', 'procurement.view', 'procurement.approve', 'documents.view', 'documents.manage'],
+            'operations_manager' => ['dashboard.admin', 'procurement.view', 'procurement.manage', 'procurement.approve', 'assets.view', 'assets.manage', 'attendance.manage', 'documents.view'],
         ];
         foreach ($roleMap as $rCode => $pCodes) {
             $roleRow = $this->db->table('sys_roles')->where('code', $rCode)->get()->getRowArray();
@@ -93,7 +96,7 @@ class ErpSeeder extends Seeder
 
         // 3. Company + Sync Branches from mst_lokasi_presensi
         if ($this->db->table('org_companies')->countAllResults() === 0) {
-            $this->db->table('org_companies')->insert([
+            $companyRow = [
                 'code'       => 'CMP-01',
                 'name'       => 'PT Soraya World IT Consultant',
                 'legal_name' => 'PT Soraya World IT Consultant',
@@ -104,9 +107,37 @@ class ErpSeeder extends Seeder
                 'currency'   => 'IDR',
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ];
+            if ($this->db->fieldExists('header_title', 'org_companies')) {
+                $companyRow['header_title']    = 'PT SORAYA WORLD IT CONSULTANT';
+                $companyRow['header_subtitle'] = 'Konsultan Teknologi Informasi & Pengembangan Perangkat Lunak';
+                $companyRow['city']            = 'Yogyakarta';
+                $companyRow['signer_name']     = 'Rendra Wijaya';
+                $companyRow['signer_title']    = 'Direktur Utama';
+                $companyRow['show_logo']       = 1;
+            }
+            if ($this->db->fieldExists('director_name', 'org_companies')) {
+                $companyRow['director_name']     = 'Rendra Wijaya';
+                $companyRow['director_title']    = 'Direktur Utama';
+                $companyRow['bank_name']         = 'Bank Mandiri';
+                $companyRow['bank_account_no']   = '137-00-1122334-5';
+                $companyRow['bank_account_name'] = 'PT Soraya World IT Consultant';
+            }
+            $this->db->table('org_companies')->insert($companyRow);
         }
         $company = $this->db->table('org_companies')->orderBy('id', 'ASC')->get()->getRowArray();
+
+        if ($this->db->tableExists('org_signers') && $this->db->table('org_signers')->countAllResults() === 0) {
+            $this->db->table('org_signers')->insert([
+                'name'       => (string) ($company['director_name'] ?? ($company['signer_name'] ?? 'Rendra Wijaya')),
+                'title'      => (string) ($company['director_title'] ?? ($company['signer_title'] ?? 'Direktur Utama')),
+                'role_scope' => 'all',
+                'is_default' => 1,
+                'is_active'  => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
 
         if ($this->db->tableExists('mst_lokasi_presensi')) {
             foreach ($this->db->table('mst_lokasi_presensi')->get()->getResultArray() as $loc) {
@@ -227,6 +258,11 @@ class ErpSeeder extends Seeder
                 $acc['created_at'] = $now;
                 $this->db->table('fin_accounts')->insert($acc);
             }
+        }
+
+        // 8. Formal Document Templates
+        if (class_exists(\Modules\Documents\Services\DocumentTemplateService::class)) {
+            \Modules\Documents\Services\DocumentTemplateService::seedDefaults($this->db);
         }
     }
 }

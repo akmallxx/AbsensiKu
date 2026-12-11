@@ -12,4 +12,6 @@ $routes->group('admin', ['filter' => 'AdminFilter'], function ($routes) {
     $routes->post('lokasi_presensi/save/(:segment)', '\Modules\LokasiPresensi\Controllers\Admin\LokasiPresensi::save/$1', ['filter' => 'permission:org.manage']);
     $routes->post('lokasi_presensi/delete/(:segment)', '\Modules\LokasiPresensi\Controllers\Admin\LokasiPresensi::delete/$1', ['filter' => 'permission:org.manage']);
     $routes->get('lokasi_presensi/detail/(:segment)', '\Modules\LokasiPresensi\Controllers\Admin\LokasiPresensi::detail/$1', ['filter' => 'permission:org.manage']);
+    $routes->post('lokasi_presensi/holidays/save', '\Modules\LokasiPresensi\Controllers\Admin\LokasiPresensi::saveHoliday', ['filter' => 'permission:org.manage']);
+    $routes->post('lokasi_presensi/holidays/delete/(:segment)', '\Modules\LokasiPresensi\Controllers\Admin\LokasiPresensi::deleteHoliday/$1', ['filter' => 'permission:org.manage']);
 });

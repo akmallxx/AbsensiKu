@@ -24,6 +24,9 @@ class PegawaiModel extends Model
         'email',
         'employment_status',
         'join_date',
+        'bank_name',
+        'bank_account_no',
+        'bank_account_name',
     ];
 
     public function detailPegawai($id)

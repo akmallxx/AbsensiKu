@@ -15,7 +15,7 @@ $navGroups = [
                 'label' => $isMgmt ? 'Dashboard Admin' : 'Dashboard',
                 'url'   => $homeUrl,
                 'icon'  => 'layout-grid',
-                'match' => $isMgmt ? ['admin/home', 'admin'] : ['home', ''],
+                'match' => $isMgmt ? ['admin/home'] : ['home', ''],
                 'show'  => true,
             ],
             [
@@ -30,6 +30,20 @@ $navGroups = [
                 'url'   => base_url('rekap_presensi'),
                 'icon'  => 'calendar',
                 'match' => ['rekap_presensi'],
+                'show'  => (bool) session()->get('id_pegawai'),
+            ],
+            [
+                'label' => 'Koreksi Presensi Saya',
+                'url'   => base_url('my/corrections'),
+                'icon'  => 'edit',
+                'match' => ['my/corrections'],
+                'show'  => (bool) session()->get('id_pegawai'),
+            ],
+            [
+                'label' => 'Profil Wajah Saya',
+                'url'   => base_url('my/face'),
+                'icon'  => 'camera',
+                'match' => ['my/face'],
                 'show'  => (bool) session()->get('id_pegawai'),
             ],
             [
@@ -159,6 +173,13 @@ $navGroups = [
                 'match' => ['admin/assets', 'admin/inventory'],
                 'show'  => erp_can('assets.view'),
             ],
+            [
+                'label' => 'Dokumen & MoU',
+                'url'   => base_url('admin/documents'),
+                'icon'  => 'file-text',
+                'match' => ['admin/documents'],
+                'show'  => erp_can_any(['documents.view', 'documents.manage', 'documents.letterhead']),
+            ],
         ],
     ],
     [
@@ -224,7 +245,7 @@ foreach ($navGroups as $grp) {
   <title><?= esc($title ?? 'ERP') ?> — <?= esc($company['name'] ?? 'AbsensiKu ERP') ?></title>
   <link rel="stylesheet" href="<?= base_url('assets/css/bootstrap.min.css') ?>">
   <link rel="stylesheet" href="<?= base_url('assets/css/erp-tokens.css') ?>">
-  <link rel="stylesheet" href="<?= base_url('assets/css/erp-components.css') ?>">
+  <link rel="stylesheet" href="<?= base_url('assets/css/erp-components.css') ?>?v=<?= @filemtime(FCPATH . 'assets/css/erp-components.css') ?: '1' ?>">
   <script defer src="<?= base_url('assets/js/alpine.min.js') ?>"></script>
 </head>
 <body
@@ -403,7 +424,7 @@ foreach ($navGroups as $grp) {
       <!-- Page Content -->
       <main class="erp-content">
         <?php if (! isset($hidePageHeader) || ! $hidePageHeader): ?>
-          <div class="erp-page-header">
+          <div class="erp-page-header erp-no-print">
             <div>
               <h1 class="erp-page-title"><?= esc($title ?? 'Dashboard') ?></h1>
               <?php if (! empty($subtitle)): ?>

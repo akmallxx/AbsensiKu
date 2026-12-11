@@ -18,7 +18,8 @@ class LokasiPresensiModel extends Model
         'zona_waktu',
         'jam_masuk',
         'jam_pulang',
-        'logo'
+        'work_days',
+        'logo',
     ];
 }
 

@@ -14,12 +14,15 @@
             <div class="col-md-6">
               <label class="form-label">Pegawai <span class="text-danger">*</span></label>
               <?php $pegSel = (int) ($ketidakhadiran['id_pegawai'] ?? 0); ?>
-              <select name="id_pegawai" class="form-select" required>
-                <option value="">-- Pilih Pegawai --</option>
-                <?php foreach ($pegawaiList as $peg): ?>
-                  <option value="<?= (int) $peg['id'] ?>" <?= $pegSel === (int) $peg['id'] ? 'selected' : '' ?>><?= esc($peg['nama']) ?> (<?= esc($peg['nip']) ?>)</option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'id_pegawai',
+                  'value'             => $pegSel > 0 ? (string) $pegSel : '',
+                  'items'             => erp_picker_pegawai($pegawaiList),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                  'modalTitle'        => 'Pilih Pegawai',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="col-md-6">
               <label class="form-label">Keterangan <span class="text-danger">*</span></label>

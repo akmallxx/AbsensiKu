@@ -3,9 +3,9 @@
 namespace Modules\Presensi\Controllers\Pegawai;
 
 use App\Controllers\BaseController;
+use App\Core\AttendancePolicyService;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
 use Modules\Pegawai\Models\PegawaiModel;
-use Modules\Presensi\Models\PresensiModel;
 
 class RekapPresensi extends BaseController
 {
@@ -23,50 +23,51 @@ class RekapPresensi extends BaseController
         $tanggalAwal  = sprintf('%04d-%02d-01', $tahun, $bulan);
         $tanggalAkhir = date('Y-m-t', strtotime($tanggalAwal));
 
-        $presensiModel = new PresensiModel();
-        $pegawaiModel  = new PegawaiModel();
-        $lokasiModel   = new LokasiPresensiModel();
-
-        $pegawai   = $pegawaiModel->find($pegawaiId);
-        $lokasi    = $pegawai ? $lokasiModel->find($pegawai['lokasi_presensi'] ?? null) : null;
-        $batasDefault = $lokasi['jam_masuk'] ?? '09:00:00';
-
-        $rows = $presensiModel
-            ->select('dat_presensi.*, mst_lokasi_presensi.jam_masuk as batas_masuk')
-            ->join('mst_lokasi_presensi', 'mst_lokasi_presensi.id = dat_presensi.lokasi_presensi', 'left')
-            ->where('dat_presensi.id_pegawai', $pegawaiId)
-            ->where('dat_presensi.tanggal_masuk >=', $tanggalAwal)
-            ->where('dat_presensi.tanggal_masuk <=', $tanggalAkhir)
-            ->orderBy('dat_presensi.tanggal_masuk', 'DESC')
-            ->findAll();
+        $db      = \Config\Database::connect();
+        $pegawai = (new PegawaiModel())->find($pegawaiId);
+        $lokasi  = $pegawai ? (new LokasiPresensiModel())->find($pegawai['lokasi_presensi'] ?? null) : null;
+        $today   = AttendancePolicyService::nowForBranch($lokasi)['date'];
 
         $rekapPresensi = [];
-        foreach ($rows as $row) {
-            $batas  = $row['batas_masuk'] ?: $batasDefault;
-            $status = 'Tepat Waktu';
-            $delay  = '—';
+        $summary       = [
+            'working_days'    => 0,
+            'attendance_days' => 0,
+            'late_count'      => 0,
+            'leave_days'      => 0,
+            'alpha_days'      => 0,
+        ];
 
-            if (! empty($row['jam_masuk']) && $row['jam_masuk'] > $batas) {
-                $status = 'Terlambat';
-                $diff   = (new \DateTime($batas))->diff(new \DateTime($row['jam_masuk']));
-                $delay  = $diff->format('%h jam %i menit');
+        if ($pegawai) {
+            $stats   = AttendancePolicyService::summarizePeriodForEmployees([$pegawai], $tanggalAwal, $tanggalAkhir, $db, true);
+            $summary = $stats[$pegawaiId] ?? $summary;
+            foreach (array_reverse($summary['daily'] ?? []) as $day) {
+                $d = (string) $day['date'];
+                // Only show dates up to today (plus any pre-checked future leaves)
+                if ($d > $today && ! in_array($day['code'], ['leave', 'holiday'], true)) {
+                    continue;
+                }
+                if ($day['code'] === 'pre_join') {
+                    continue;
+                }
+                $prRow = $day['presensi'] ?? null;
+                $rekapPresensi[] = [
+                    'tanggal_masuk' => $d,
+                    'hari'          => $this->getHari($d),
+                    'jam_masuk'     => $prRow['jam_masuk'] ?? null,
+                    'jam_keluar'    => $prRow['jam_keluar'] ?? null,
+                    'catatan_masuk' => $day['note'] ?? '',
+                    'status'        => $day['status'],
+                    'code'          => $day['code'],
+                    'keterlambatan' => $day['late_label'] ?? '—',
+                ];
             }
-
-            $rekapPresensi[] = [
-                'tanggal_masuk'  => $row['tanggal_masuk'],
-                'hari'           => $this->getHari($row['tanggal_masuk']),
-                'jam_masuk'      => $row['jam_masuk'],
-                'jam_keluar'     => $row['jam_keluar'],
-                'catatan_masuk'  => $row['catatan_masuk'] ?? '',
-                'status'         => $status,
-                'keterlambatan'  => $delay,
-            ];
         }
 
         return view('Modules\Presensi\Views\pegawai\rekap_presensi\rekap_presensi', [
             'title'          => 'Rekap Presensi Saya',
-            'subtitle'       => 'Riwayat kehadiran bulanan dan keterlambatan.',
+            'subtitle'       => 'Riwayat kehadiran, keterlambatan, izin/cuti, dan deteksi hari Alpha.',
             'rekap_presensi' => $rekapPresensi,
+            'summary'        => $summary,
             'bulan'          => $bulan,
             'tahun'          => $tahun,
         ]);

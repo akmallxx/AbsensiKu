@@ -114,21 +114,33 @@ class PermissionService
 
     public function isManagementUser(): bool
     {
+        if (! session()->get('logged_in')) {
+            return false;
+        }
+
         if (session()->get('role_id') === 'Admin') {
             return true;
         }
 
-        return $this->hasAny([
-            'dashboard.admin',
-            'hr.employee.view',
-            'attendance.manage',
-            'leave.approve',
-            'payroll.view',
-            'finance.view',
-            'procurement.view',
-            'assets.view',
-            'system.rbac',
-        ]);
+        $this->loadForCurrentUser();
+
+        if (in_array('super_admin', $this->cachedRoles, true)) {
+            return true;
+        }
+
+        foreach ($this->cachedRoles as $roleCode) {
+            if ($roleCode !== 'employee') {
+                return true;
+            }
+        }
+
+        foreach ($this->cachedPermissions as $perm) {
+            if ($perm === '*' || ! str_starts_with($perm, 'self.')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function activeBranchId(): ?int

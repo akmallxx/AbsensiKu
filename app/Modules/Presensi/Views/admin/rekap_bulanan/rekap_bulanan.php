@@ -37,10 +37,12 @@
           <tr>
             <th>NIP</th>
             <th>Nama Pegawai</th>
+            <th class="text-end">Hari Kerja</th>
             <th class="text-end">Total Hadir</th>
-            <th class="text-end">Akumulasi Terlambat</th>
+            <th class="text-end">Telat (x / Durasi)</th>
+            <th class="text-end">Izin / Cuti</th>
+            <th class="text-end">Alpha</th>
             <th class="text-end">Total Jam Kerja</th>
-            <th class="text-end">Izin / Cuti Disetujui</th>
           </tr>
         </thead>
         <tbody>
@@ -48,10 +50,18 @@
             <tr>
               <td class="code-id"><?= esc($rb['nip_pegawai']) ?></td>
               <td class="fw-medium"><?= esc($rb['nama_pegawai']) ?></td>
-              <td class="text-end tnum"><?= (int) $rb['jumlah_kehadiran'] ?> hari</td>
-              <td class="text-end tnum"><?= esc(gmdate('H:i:s', (int) $rb['total_lateness'])) ?></td>
+              <td class="text-end tnum"><?= (int) ($rb['working_days'] ?? 0) ?> hr</td>
+              <td class="text-end tnum fw-semibold"><?= (int) $rb['jumlah_kehadiran'] ?> hr</td>
+              <td class="text-end tnum"><?= (int) ($rb['late_count'] ?? 0) ?>x · <?= esc(gmdate('H:i:s', (int) $rb['total_lateness'])) ?></td>
+              <td class="text-end tnum"><?= (int) $rb['total_absences'] ?> hr</td>
+              <td class="text-end tnum">
+                <?php if ((int) ($rb['total_alpha'] ?? 0) > 0): ?>
+                  <?= erp_status_tag('alpha', (int) $rb['total_alpha'] . ' hr') ?>
+                <?php else: ?>
+                  <span style="color: var(--erp-text-muted);">0 hr</span>
+                <?php endif; ?>
+              </td>
               <td class="text-end tnum"><?= esc(gmdate('H:i:s', (int) $rb['total_hours_worked'])) ?></td>
-              <td class="text-end tnum"><?= (int) $rb['total_absences'] ?></td>
             </tr>
           <?php endforeach; ?>
         </tbody>

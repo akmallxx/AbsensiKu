@@ -55,12 +55,14 @@
             <?= csrf_field() ?>
             <div class="mb-3">
               <label class="form-label">Pegawai</label>
-              <select name="id_pegawai" class="form-select" required>
-                <option value="">-- Pilih Pegawai --</option>
-                <?php foreach ($pegawaiList as $p): ?>
-                  <option value="<?= (int) $p['id'] ?>"><?= esc($p['nama']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'id_pegawai',
+                  'items'             => erp_picker_pegawai($pegawaiList),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                  'modalTitle'        => 'Pilih Pegawai',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-3">
               <label class="form-label">Tanggal</label>
@@ -98,11 +100,27 @@
             <table class="erp-table">
               <thead><tr><th>Pegawai</th><th>Tanggal</th><th>Jam Diajukan</th><th>Status</th><th class="text-end">Aksi</th></tr></thead>
               <tbody>
+                <?php
+                  $corrTypeLabels = [
+                      'missed_in'       => 'Lupa Check-in',
+                      'missed_out'      => 'Lupa Check-out',
+                      'missed_both'     => 'Lupa Masuk & Keluar',
+                      'time_adjustment' => 'Koreksi Jam / Teknis',
+                  ];
+                ?>
                 <?php foreach ($corrections as $c): ?>
                   <tr>
                     <td>
                       <div class="fw-medium"><?= esc($c['nama_pegawai']) ?></div>
-                      <div style="font-size: 12px; color: var(--erp-text-muted);"><?= esc($c['reason']) ?></div>
+                      <div style="font-size: 12px; color: var(--erp-text-muted);">
+                        <?php if (! empty($c['correction_type'])): ?>
+                          <span class="fw-medium"><?= esc($corrTypeLabels[$c['correction_type']] ?? $c['correction_type']) ?>:</span>
+                        <?php endif; ?>
+                        <?= esc($c['reason']) ?>
+                        <?php if (! empty($c['evidence_file'])): ?>
+                          · <a href="<?= base_url('uploads/corrections/' . basename((string) $c['evidence_file'])) ?>" target="_blank">Lihat Bukti</a>
+                        <?php endif; ?>
+                      </div>
                     </td>
                     <td class="tnum"><?= erp_date($c['work_date']) ?></td>
                     <td class="tnum"><?= esc(substr((string) $c['requested_in'], 0, 5)) ?> – <?= esc(substr((string) ($c['requested_out'] ?: '--:--'), 0, 5)) ?></td>
@@ -132,12 +150,14 @@
             <?= csrf_field() ?>
             <div class="mb-3">
               <label class="form-label">Pegawai</label>
-              <select name="id_pegawai" class="form-select" required>
-                <option value="">-- Pilih Pegawai --</option>
-                <?php foreach ($pegawaiList as $p): ?>
-                  <option value="<?= (int) $p['id'] ?>"><?= esc($p['nama']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'id_pegawai',
+                  'items'             => erp_picker_pegawai($pegawaiList),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                  'modalTitle'        => 'Pilih Pegawai',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-3">
               <label class="form-label">Tanggal</label>

@@ -72,20 +72,38 @@
             <?= csrf_field() ?>
             <div class="mb-2">
               <label class="form-label">Aset Tersedia</label>
-              <select name="asset_id" class="form-select" required>
-                <option value="">-- Pilih Aset --</option>
-                <?php foreach ($assets as $a): if ($a['status'] === 'tersedia'): ?>
-                  <option value="<?= (int) $a['id'] ?>"><?= esc($a['asset_code']) ?> — <?= esc($a['name']) ?></option>
-                <?php endif; endforeach; ?>
-              </select>
+              <?php
+                $availAssets = [];
+                foreach ($assets as $a) {
+                    if ($a['status'] === 'tersedia') {
+                        $availAssets[] = [
+                            'value' => (string) $a['id'],
+                            'label' => $a['name'],
+                            'sub'   => $a['asset_code'] . ' · ' . ($a['category'] ?? ''),
+                            'badge' => (string) $a['asset_code'],
+                        ];
+                    }
+                }
+              ?>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'asset_id',
+                  'items'             => $availAssets,
+                  'placeholder'       => '-- Pilih Aset --',
+                  'searchPlaceholder' => 'Cari kode atau nama aset...',
+                  'modalTitle'        => 'Pilih Aset Tersedia',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-2">
               <label class="form-label">Pegawai Penerima</label>
-              <select name="id_pegawai" class="form-select" required>
-                <?php foreach ($pegawaiList as $p): ?>
-                  <option value="<?= (int) $p['id'] ?>"><?= esc($p['nama']) ?></option>
-                <?php endforeach; ?>
-              </select>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'id_pegawai',
+                  'items'             => erp_picker_pegawai($pegawaiList),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                  'modalTitle'        => 'Pilih Pegawai Penerima',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="mb-3"><label class="form-label">Catatan</label><input type="text" name="notes" class="form-control" placeholder="Perangkat kerja"></div>
             <button type="submit" class="btn btn-outline-secondary w-100">Catat Serah Terima</button>
@@ -175,11 +193,22 @@
             <?= csrf_field() ?>
             <div class="mb-2">
               <label class="form-label">Pilih Barang</label>
-              <select name="item_id" class="form-select" required>
-                <?php foreach ($items as $it): ?>
-                  <option value="<?= (int) $it['id'] ?>"><?= esc($it['sku']) ?> — <?= esc($it['name']) ?> (Sisa: <?= (int) $it['stock_qty'] ?>)</option>
-                <?php endforeach; ?>
-              </select>
+              <?php
+                $itemPickerList = array_values(array_map(static fn ($it) => [
+                    'value' => (string) $it['id'],
+                    'label' => $it['name'],
+                    'sub'   => $it['sku'] . ' · Sisa: ' . (int) $it['stock_qty'] . ' ' . $it['unit'],
+                    'badge' => (string) $it['sku'],
+                ], $items));
+              ?>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'item_id',
+                  'items'             => $itemPickerList,
+                  'placeholder'       => '-- Pilih Barang --',
+                  'searchPlaceholder' => 'Cari SKU atau nama barang...',
+                  'modalTitle'        => 'Pilih SKU Barang',
+                  'required'          => true,
+              ]) ?>
             </div>
             <div class="row g-2 mb-2">
               <div class="col-6">

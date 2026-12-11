@@ -117,11 +117,15 @@ class Overtimes extends BaseController
                     ->getRowArray();
 
                 if ($existing) {
-                    $db->table('dat_presensi')->where('id', $existing['id'])->update([
-                        'jam_masuk'      => $row['requested_in'],
-                        'jam_keluar'     => $row['requested_out'] ?: $existing['jam_keluar'],
-                        'catatan_masuk'  => trim(($existing['catatan_masuk'] ?? '') . ' [Koreksi #' . $row['id'] . ']'),
-                    ]);
+                    $updateRow = [
+                        'jam_masuk'     => $row['requested_in'],
+                        'jam_keluar'    => $row['requested_out'] ?: $existing['jam_keluar'],
+                        'catatan_masuk' => trim(($existing['catatan_masuk'] ?? '') . ' [Koreksi #' . $row['id'] . ']'),
+                    ];
+                    if (! empty($row['requested_out'])) {
+                        $updateRow['tanggal_keluar'] = $row['work_date'];
+                    }
+                    $db->table('dat_presensi')->where('id', $existing['id'])->update($updateRow);
                 } else {
                     $peg = $db->table('mst_pegawai')->where('id', $row['id_pegawai'])->get()->getRowArray();
                     $db->table('dat_presensi')->insert([

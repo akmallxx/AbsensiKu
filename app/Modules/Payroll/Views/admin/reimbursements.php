@@ -61,12 +61,14 @@
           <?= csrf_field() ?>
           <div class="mb-3">
             <label class="form-label">Pegawai</label>
-            <select name="id_pegawai" class="form-select" required>
-              <option value="">-- Pilih Pegawai --</option>
-              <?php foreach ($pegawaiList as $p): ?>
-                <option value="<?= (int) $p['id'] ?>"><?= esc($p['nama']) ?></option>
-              <?php endforeach; ?>
-            </select>
+            <?= view('components/searchable_picker', [
+                'name'              => 'id_pegawai',
+                'items'             => erp_picker_pegawai($pegawaiList),
+                'placeholder'       => '-- Pilih Pegawai --',
+                'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                'modalTitle'        => 'Pilih Pegawai',
+                'required'          => true,
+            ]) ?>
           </div>
           <div class="row g-2 mb-3">
             <div class="col-6">

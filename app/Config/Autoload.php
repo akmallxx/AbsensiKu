@@ -56,6 +56,7 @@ class Autoload extends AutoloadConfig
         'Modules\Finance'        => APPPATH . 'Modules/Finance',
         'Modules\Procurement'    => APPPATH . 'Modules/Procurement',
         'Modules\Assets'         => APPPATH . 'Modules/Assets',
+        'Modules\Documents'      => APPPATH . 'Modules/Documents',
         'Modules\System'         => APPPATH . 'Modules/System',
     ];
 

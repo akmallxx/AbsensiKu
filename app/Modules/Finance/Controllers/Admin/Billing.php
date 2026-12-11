@@ -42,23 +42,32 @@ class Billing extends BaseController
 
     public function storePartner()
     {
-        $db   = \Config\Database::connect();
-        $code = CodeGeneratorService::nextCode('fin_partners', 'code', 'PTN-', 4, $db);
-
-        $db->table('fin_partners')->insert([
-            'code'         => $code,
+        $db        = \Config\Database::connect();
+        $partnerId = (int) $this->request->getPost('id');
+        $payload   = [
             'name'         => trim((string) $this->request->getPost('name')),
             'partner_type' => $this->request->getPost('partner_type') ?: 'both',
+            'pic_name'     => trim((string) $this->request->getPost('pic_name')) ?: null,
+            'pic_title'    => trim((string) $this->request->getPost('pic_title')) ?: null,
             'email'        => trim((string) $this->request->getPost('email')),
             'phone'        => trim((string) $this->request->getPost('phone')),
             'address'      => trim((string) $this->request->getPost('address')),
             'tax_id'       => trim((string) $this->request->getPost('tax_id')),
-            'created_at'   => date('Y-m-d H:i:s'),
-        ]);
+        ];
 
-        AuditService::log('create', 'fin_partners', $db->insertID(), 'Tambah mitra bisnis ' . $this->request->getPost('name'));
+        if ($partnerId > 0) {
+            $db->table('fin_partners')->where('id', $partnerId)->update($payload);
+            AuditService::log('update', 'fin_partners', $partnerId, 'Perbarui mitra bisnis ' . $payload['name']);
+            $msg = 'Data partner berhasil diperbarui.';
+        } else {
+            $payload['code']       = CodeGeneratorService::nextCode('fin_partners', 'code', 'PTN-', 4, $db);
+            $payload['created_at'] = date('Y-m-d H:i:s');
+            $db->table('fin_partners')->insert($payload);
+            AuditService::log('create', 'fin_partners', $db->insertID(), 'Tambah mitra bisnis ' . $payload['name']);
+            $msg = 'Partner berhasil ditambahkan.';
+        }
 
-        return redirect()->to(base_url('admin/finance/invoices'))->with('success', 'Partner berhasil ditambahkan.');
+        return redirect()->to(base_url('admin/finance/invoices'))->with('success', $msg);
     }
 
     public function storeInvoice()
@@ -183,5 +192,51 @@ class Billing extends BaseController
         AuditService::log('create', 'fin_payments', $db->insertID(), "Catat pembayaran {$payNo}");
 
         return redirect()->to(base_url('admin/finance/invoices'))->with('success', "Pembayaran {$payNo} berhasil dicatat.");
+    }
+
+    public function printInvoice($id)
+    {
+        return $this->renderPrintDocument('invoice', (int) $id);
+    }
+
+    public function printBill($id)
+    {
+        return $this->renderPrintDocument('bill', (int) $id);
+    }
+
+    private function renderPrintDocument(string $docType, int $id)
+    {
+        $db    = \Config\Database::connect();
+        $table = $docType === 'invoice' ? 'fin_invoices' : 'fin_bills';
+
+        $doc = $db->table($table . ' d')
+            ->select('d.*, p.name as partner_name, p.pic_name as partner_pic_name, p.pic_title as partner_pic_title, p.address as partner_address, p.email as partner_email, p.phone as partner_phone, p.tax_id as partner_tax_id')
+            ->join('fin_partners p', 'p.id = d.partner_id', 'left')
+            ->where('d.id', $id)
+            ->get()
+            ->getRowArray();
+
+        if (! $doc) {
+            return redirect()->to(base_url('admin/finance/invoices'))->with('error', 'Dokumen tidak ditemukan.');
+        }
+
+        $payments = $db->table('fin_payments')
+            ->where('target_type', $docType)
+            ->where('target_id', $id)
+            ->orderBy('payment_date', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $docNo = $docType === 'invoice' ? $doc['invoice_no'] : $doc['bill_no'];
+
+        return view('Modules\Finance\Views\print_document', [
+            'title'          => 'Cetak ' . $docNo,
+            'hidePageHeader' => true,
+            'docType'        => $docType,
+            'doc'            => $doc,
+            'payments'       => $payments,
+            'company'        => erp_company(),
+            'signer'         => erp_default_signer('finance'),
+        ]);
     }
 }
