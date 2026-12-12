@@ -77,15 +77,20 @@ class GeoService
      *
      * @param array<string, mixed>|null $lokasi
      *
-     * @return array{ok: bool, distance: int, radius: int, error: string|null}
+     * @return array{ok: bool, distance: int, radius: int, accuracy: int|null, error: string|null}
      */
-    public static function checkGeofence(?float $pegLat, ?float $pegLng, ?array $lokasi): array
+    public static function checkGeofence(?float $pegLat, ?float $pegLng, ?array $lokasi, ?float $gpsAccuracy = null): array
     {
+        $accMeters = ($gpsAccuracy !== null && is_finite($gpsAccuracy) && $gpsAccuracy >= 0)
+            ? (int) round($gpsAccuracy)
+            : null;
+
         if (! self::isValidPair($pegLat, $pegLng)) {
             return [
                 'ok'       => false,
                 'distance' => 0,
                 'radius'   => 0,
+                'accuracy' => $accMeters,
                 'error'    => 'Lokasi GPS tidak terbaca atau tidak valid. Aktifkan izin lokasi browser.',
             ];
         }
@@ -95,6 +100,7 @@ class GeoService
                 'ok'       => false,
                 'distance' => 0,
                 'radius'   => 0,
+                'accuracy' => $accMeters,
                 'error'    => 'Lokasi presensi tidak ditemukan. Hubungi admin.',
             ];
         }
@@ -108,17 +114,24 @@ class GeoService
                 'ok'       => false,
                 'distance' => 0,
                 'radius'   => $radius,
+                'accuracy' => $accMeters,
                 'error'    => 'Koordinat atau radius kantor belum dikonfigurasi dengan benar.',
             ];
         }
 
         $distance = self::distanceMeters($pegLat, $pegLng, $kanLat, $kanLng);
         if ($distance > $radius) {
+            $msg = 'Anda berada ' . number_format($distance - $radius) . ' meter di luar radius kantor (jarak ' . number_format($distance) . ' m, batas ' . number_format($radius) . ' m).';
+            if ($accMeters !== null && $accMeters > 150) {
+                $msg .= ' Akurasi lokasi perangkat saat ini rendah (±' . number_format($accMeters) . ' m — kemungkinan estimasi Wi-Fi/IP atau izin Approximate Location). Gunakan HP dengan GPS aktif dan pastikan izin Lokasi Akurat (Precise) aktif.';
+            }
+
             return [
                 'ok'       => false,
                 'distance' => $distance,
                 'radius'   => $radius,
-                'error'    => 'Anda berada ' . number_format($distance - $radius) . ' meter di luar radius kantor (jarak ' . number_format($distance) . ' m, batas ' . number_format($radius) . ' m).',
+                'accuracy' => $accMeters,
+                'error'    => $msg,
             ];
         }
 
@@ -126,6 +139,7 @@ class GeoService
             'ok'       => true,
             'distance' => $distance,
             'radius'   => $radius,
+            'accuracy' => $accMeters,
             'error'    => null,
         ];
     }

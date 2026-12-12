@@ -13,8 +13,15 @@
         </button>
       </div>
       <div class="erp-panel__body">
-        <div id="map" style="height: 430px; width: 100%; border-radius: var(--erp-r-sm); border: 1px solid var(--erp-border);"></div>
-        <div class="form-hint">Klik peta, geser penanda, atau paste koordinat Google Maps (misal <code>-7.874859, 110.359690</code>) pada kolom Latitude.</div>
+        <div class="input-group input-group-sm mb-2">
+          <input type="text" id="map-search-input" class="form-control" placeholder="Cari alamat / nama gedung, atau paste link Google Maps / koordinat...">
+          <button type="button" id="map-search-btn" class="btn btn-outline-secondary">
+            <?= erp_icon('search', 14) ?> Cari Lokasi
+          </button>
+        </div>
+        <div id="map-search-results" class="list-group mb-2 d-none" style="max-height: 180px; overflow-y: auto; font-size: 12.5px;"></div>
+        <div id="map" style="height: 410px; width: 100%; border-radius: var(--erp-r-sm); border: 1px solid var(--erp-border);"></div>
+        <div class="form-hint">Gunakan pencarian alamat, ganti ke layer <strong>Satelit</strong> di kanan atas peta untuk melihat atap gedung, klik/geser pin, atau paste URL Google Maps / koordinat (misal <code>-7.874859, 110.359690</code>).</div>
         <div id="gps-status" class="mt-1" style="font-size: 12px; color: var(--erp-text-muted);"></div>
       </div>
     </div>
@@ -116,13 +123,57 @@
     const latInput = document.getElementById('latitude');
     const lngInput = document.getElementById('longitude');
     const radiusInput = document.getElementById('radius');
+    const searchInput = document.getElementById('map-search-input');
+    const searchBtn = document.getElementById('map-search-btn');
+    const searchResults = document.getElementById('map-search-results');
 
-    const initLat = parseFloat(latInput.value) || -7.874859;
-    const initLng = parseFloat(lngInput.value) || 110.359690;
+    function parseNum(val) {
+      const s = String(val || '').trim();
+      if (!s) return NaN;
+      const normalized = (!s.includes('.') && (s.match(/,/g) || []).length === 1) ? s.replace(',', '.') : s;
+      return Number(normalized);
+    }
+
+    function extractCoordPair(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return null;
+
+      // Match Google Maps URL patterns: @lat,lng | ?q=lat,lng | ?ll=lat,lng | !3dlat!4dlng
+      const urlMatch = text.match(/(?:@|[?&](?:q|ll|center)=|!3d)(-?\d+(?:\.\d+)?)(?:,|!4d)(-?\d+(?:\.\d+)?)/);
+      if (urlMatch) {
+        const lat = Number(urlMatch[1]);
+        const lng = Number(urlMatch[2]);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          return [lat, lng];
+        }
+      }
+
+      // Match explicit "lat, lng" or "lat lng" pair (avoid splitting single Indonesian comma decimals like "-7,874859")
+      if (text.includes(',') || /\s+/.test(text)) {
+        const hasSpace = /\s+/.test(text);
+        const parts = text.split(text.includes(',') ? ',' : /\s+/).map(p => p.trim()).filter(Boolean);
+        if (parts.length === 2 && (parts[0].includes('.') || parts[1].includes('.') || hasSpace)) {
+          const lat = Number(parts[0]);
+          const lng = Number(parts[1]);
+          if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+            return [lat, lng];
+          }
+        }
+      }
+
+      return null;
+    }
+
+    const parsedInitLat = parseNum(latInput.value);
+    const parsedInitLng = parseNum(lngInput.value);
+    const initLat = Number.isFinite(parsedInitLat) ? parsedInitLat : -7.874859;
+    const initLng = Number.isFinite(parsedInitLng) ? parsedInitLng : 110.359690;
     const initRadius = parseInt(radiusInput.value, 10) || 100;
 
-    const map = L.map('map').setView([initLat, initLng], 15);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+    const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri' });
+    const map = L.map('map', { center: [initLat, initLng], zoom: 16, layers: [osmLayer] });
+    L.control.layers({ 'Peta Jalan': osmLayer, 'Satelit': satLayer }, null, { position: 'topright' }).addTo(map);
 
     const marker = L.marker([initLat, initLng], { draggable: true }).addTo(map);
     const circle = L.circle([initLat, initLng], { color: '#1D4ED8', fillColor: '#1D4ED8', fillOpacity: 0.14, weight: 1.5, radius: initRadius }).addTo(map);
@@ -140,22 +191,16 @@
       circle.setLatLng([lat, lng]);
     }
 
-    function parseNum(val) {
-      const s = String(val || '').trim();
-      if (!s) return NaN;
-      const normalized = (!s.includes('.') && (s.match(/,/g) || []).length === 1) ? s.replace(',', '.') : s;
-      return Number(normalized);
-    }
-
-    function syncFromInputs() {
-      const rawLat = latInput.value.trim();
-      if (rawLat.includes(',')) {
-        const parts = rawLat.split(',').map(p => p.trim()).filter(Boolean);
-        if (parts.length === 2 && !Number.isNaN(Number(parts[0])) && !Number.isNaN(Number(parts[1]))) {
-          latInput.value = parts[0];
-          lngInput.value = parts[1];
-        }
+    function syncFromInputs(sourceEl) {
+      const pair = extractCoordPair(sourceEl ? sourceEl.value : latInput.value);
+      if (pair) {
+        latInput.value = pair[0].toFixed(7);
+        lngInput.value = pair[1].toFixed(7);
+        updatePosition(pair[0], pair[1], false);
+        map.setView(pair, 17);
+        return;
       }
+
       const lat = parseNum(latInput.value);
       const lng = parseNum(lngInput.value);
       if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
@@ -169,11 +214,76 @@
       updatePosition(p.lat, p.lng);
     });
     map.on('click', (e) => updatePosition(e.latlng.lat, e.latlng.lng));
-    latInput.addEventListener('change', syncFromInputs);
-    latInput.addEventListener('input', syncFromInputs);
-    lngInput.addEventListener('change', syncFromInputs);
-    lngInput.addEventListener('input', syncFromInputs);
+    latInput.addEventListener('change', () => syncFromInputs(latInput));
+    latInput.addEventListener('input', () => syncFromInputs(latInput));
+    lngInput.addEventListener('change', () => syncFromInputs(lngInput));
+    lngInput.addEventListener('input', () => syncFromInputs(lngInput));
     radiusInput.addEventListener('input', function () { circle.setRadius(parseInt(this.value, 10) || 10); });
+
+    async function performMapSearch() {
+      const q = (searchInput?.value || '').trim();
+      if (!q) return;
+
+      const directPair = extractCoordPair(q);
+      if (directPair) {
+        searchResults.classList.add('d-none');
+        updatePosition(directPair[0], directPair[1]);
+        map.setView(directPair, 18);
+        if (gpsStatus) {
+          gpsStatus.style.color = 'var(--erp-success)';
+          gpsStatus.textContent = 'Koordinat diterapkan. Pastikan pin tepat di lokasi gedung kantor.';
+        }
+        return;
+      }
+
+      searchBtn.disabled = true;
+      searchResults.innerHTML = '<div class="list-group-item text-muted">Mencari alamat...</div>';
+      searchResults.classList.remove('d-none');
+
+      try {
+        const res = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=id&q=' + encodeURIComponent(q));
+        const items = await res.json();
+        searchResults.innerHTML = '';
+        if (!Array.isArray(items) || items.length === 0) {
+          searchResults.innerHTML = '<div class="list-group-item text-muted">Lokasi tidak ditemukan. Coba kata kunci lebih spesifik atau paste koordinat Google Maps.</div>';
+          return;
+        }
+        items.forEach(item => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'list-group-item list-group-item-action text-start';
+          btn.textContent = item.display_name;
+          btn.addEventListener('click', () => {
+            const lat = Number(item.lat);
+            const lng = Number(item.lon);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+              updatePosition(lat, lng);
+              map.setView([lat, lng], 18);
+              searchResults.classList.add('d-none');
+              if (gpsStatus) {
+                gpsStatus.style.color = 'var(--erp-text-secondary)';
+                gpsStatus.textContent = 'Pin dipindahkan ke hasil pencarian. Geser pin jika perlu penyesuaian presisi.';
+              }
+            }
+          });
+          searchResults.appendChild(btn);
+        });
+      } catch (e) {
+        searchResults.innerHTML = '<div class="list-group-item text-danger">Gagal menghubungi layanan pencarian alamat. Paste koordinat Google Maps atau klik langsung pada peta.</div>';
+      } finally {
+        searchBtn.disabled = false;
+      }
+    }
+
+    if (searchBtn && searchInput) {
+      searchBtn.addEventListener('click', performMapSearch);
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          performMapSearch();
+        }
+      });
+    }
 
     function stopGpsWatch() {
       if (watchId !== null && navigator.geolocation) {
@@ -199,6 +309,9 @@
       }
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
+          if (pos.timestamp && (Date.now() - pos.timestamp) > 30000) {
+            return;
+          }
           const acc = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
           if (acc === null || acc <= bestAcc) {
             bestAcc = acc ?? bestAcc;
@@ -213,13 +326,13 @@
               }).addTo(map);
             }
             if (gpsStatus) {
-              gpsStatus.style.color = acc !== null && acc > 150 ? '#b45309' : 'var(--erp-success)';
+              gpsStatus.style.color = acc !== null && acc > 100 ? '#b45309' : 'var(--erp-success)';
               gpsStatus.textContent = acc !== null
-                ? `Lokasi terdeteksi (akurasi ±${acc} m). ${acc > 150 ? 'Akurasi masih kasar—geser pin langsung ke posisi gedung kantor.' : 'Akurasi baik.'}`
+                ? `Lokasi terdeteksi (akurasi ±${acc} m). ${acc > 100 ? 'Akurasi kasar (kemungkinan IP/Wi-Fi laptop)—gunakan layer Satelit atau paste koordinat Google Maps agar tepat di gedung kantor.' : 'Akurasi baik.'}`
                 : 'Lokasi terdeteksi.';
             }
           }
-          if (acc !== null && acc <= 25) {
+          if (acc !== null && acc <= 20) {
             stopGpsWatch();
           }
         },
@@ -228,13 +341,13 @@
             gpsStatus.style.color = 'var(--erp-danger)';
             gpsStatus.textContent = err && err.code === 1
               ? 'Izin lokasi ditolak browser.'
-              : 'Gagal mendeteksi lokasi. Silakan klik peta atau isi koordinat secara manual.';
+              : 'Gagal mendeteksi lokasi. Gunakan pencarian alamat, paste link Google Maps, atau klik peta langsung.';
           }
           stopGpsWatch();
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 18000 }
       );
-      stopTimer = setTimeout(stopGpsWatch, 10000);
+      stopTimer = setTimeout(stopGpsWatch, 18000);
     };
   });
 </script>

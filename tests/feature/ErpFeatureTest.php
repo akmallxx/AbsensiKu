@@ -283,18 +283,21 @@ final class ErpFeatureTest extends CIUnitTestCase
             'radius'            => 500000,
             'latitude_pegawai'  => '-6.200000',
             'longitude_pegawai' => '106.816666',
+            'gps_accuracy'      => '2400',
         ]);
         $spoofed->assertRedirectTo(base_url('home'));
-        $this->assertNotEmpty(session()->getFlashdata('error'));
+        $this->assertStringContainsString('2,400 m', (string) session()->getFlashdata('error'));
 
         $valid = $this->withSession($session)->post('presensi_masuk', [
             csrf_token()        => csrf_hash(),
             'lokasi_presensi'   => 1,
             'latitude_pegawai'  => '-7.874900',
             'longitude_pegawai' => '110.359700',
+            'gps_accuracy'      => '18',
         ]);
         $valid->assertOK();
         $valid->assertSee('Verifikasi Wajah');
+        $this->assertSame(18, session()->get('presensi_geofence_in')['accuracy'] ?? null);
     }
 
     public function testLokasiPresensiSaveRejectsInvalidCoordinates(): void

@@ -57,12 +57,17 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
-    const lat = parseFloat("<?= esc($lokasi_presensi['latitude'], 'js') ?>") || -6.200000;
-    const lng = parseFloat("<?= esc($lokasi_presensi['longitude'], 'js') ?>") || 106.816666;
+    const rawLat = Number("<?= esc($lokasi_presensi['latitude'], 'js') ?>");
+    const rawLng = Number("<?= esc($lokasi_presensi['longitude'], 'js') ?>");
+    const lat = Number.isFinite(rawLat) ? rawLat : -6.200000;
+    const lng = Number.isFinite(rawLng) ? rawLng : 106.816666;
     const radius = parseInt("<?= (int) $lokasi_presensi['radius'] ?>", 10) || 50;
-    const map = L.map('map-detail').setView([lat, lng], 16);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+    const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri' });
+    const map = L.map('map-detail', { center: [lat, lng], zoom: 17, layers: [osmLayer] });
+    L.control.layers({ 'Peta Jalan': osmLayer, 'Satelit': satLayer }, null, { position: 'topright' }).addTo(map);
+
     L.marker([lat, lng]).addTo(map).bindPopup("<strong><?= esc($lokasi_presensi['nama_lokasi'], 'js') ?></strong>").openPopup();
     L.circle([lat, lng], { color: '#1D4ED8', fillColor: '#1D4ED8', fillOpacity: 0.14, weight: 1.5, radius }).addTo(map);
   });

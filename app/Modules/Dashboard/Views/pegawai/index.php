@@ -1,6 +1,8 @@
 <?= $this->extend('layouts/erp') ?>
 <?= $this->section('content') ?>
 
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
 <?php
 $zw = $lokasi_presensi['zona_waktu'] ?? 'WIB';
 if ($zw === 'WIB') {
@@ -22,21 +24,47 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
     lng: '',
     accuracy: null,
     locating: false,
+    coarsePendingAcc: null,
     gpsError: '',
+    showMap: true,
     watchId: null,
     stopTimer: null,
+    coarseTimer: null,
+    deferredCoarse: null,
     officeLat: <?= json_encode((float) ($lokasi_presensi['latitude'] ?? 0)) ?>,
     officeLng: <?= json_encode((float) ($lokasi_presensi['longitude'] ?? 0)) ?>,
     officeRadius: <?= (int) ($lokasi_presensi['radius'] ?? 100) ?>,
     init() {
       this.tick();
       setInterval(() => this.tick(), 1000);
-      this.locate();
+      this.$nextTick(() => {
+        this.syncMiniMap();
+        this.locate();
+      });
     },
     tick() {
       const d = new Date();
       const pad = n => String(n).padStart(2, '0');
       this.nowTime = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    },
+    toggleMap() {
+      this.showMap = !this.showMap;
+      if (this.showMap) {
+        this.$nextTick(() => this.syncMiniMap(true));
+      }
+    },
+    syncMiniMap(forceResize = false) {
+      if (!this.showMap || !this.hasValidOffice || !window.ErpEmpMiniMap) return;
+      window.ErpEmpMiniMap.update({
+        officeLat: this.officeLat,
+        officeLng: this.officeLng,
+        officeRadius: this.officeRadius,
+        userLat: this.hasLocation ? Number(this.lat) : null,
+        userLng: this.hasLocation ? Number(this.lng) : null,
+        accuracy: this.accuracy,
+        withinRadius: this.isWithinRadius,
+        forceResize
+      });
     },
     stopWatch() {
       if (this.watchId !== null && navigator.geolocation) {
@@ -47,7 +75,28 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
         clearTimeout(this.stopTimer);
         this.stopTimer = null;
       }
+      if (this.coarseTimer !== null) {
+        clearTimeout(this.coarseTimer);
+        this.coarseTimer = null;
+      }
+      if (this.deferredCoarse && !this.hasLocation) {
+        this.lat = this.deferredCoarse.lat;
+        this.lng = this.deferredCoarse.lng;
+        this.accuracy = this.deferredCoarse.acc;
+        this.syncMiniMap();
+      }
+      this.deferredCoarse = null;
+      this.coarsePendingAcc = null;
       this.locating = false;
+    },
+    applySample(lat, lng, acc) {
+      this.lat = lat;
+      this.lng = lng;
+      this.accuracy = acc;
+      this.coarsePendingAcc = null;
+      this.deferredCoarse = null;
+      this.gpsError = '';
+      this.syncMiniMap();
     },
     locate() {
       if (!navigator.geolocation) {
@@ -58,22 +107,51 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
       this.locating = true;
       this.gpsError = '';
       this.accuracy = null;
-      const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
+      this.lat = '';
+      this.lng = '';
+      this.coarsePendingAcc = null;
+      this.deferredCoarse = null;
+
+      // Tahan fix sangat kasar (>800m) selama 5 detik pertama agar GPS HP sempat melakukan lock presisi
+      this.coarseTimer = setTimeout(() => {
+        if (!this.hasLocation && this.deferredCoarse) {
+          this.applySample(this.deferredCoarse.lat, this.deferredCoarse.lng, this.deferredCoarse.acc);
+        }
+      }, 5000);
+
+      const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 25000 };
       this.watchId = navigator.geolocation.watchPosition(
         pos => {
-          const acc = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
-          if (this.accuracy === null || (acc !== null && acc <= this.accuracy)) {
-            this.lat = pos.coords.latitude;
-            this.lng = pos.coords.longitude;
-            this.accuracy = acc;
+          if (pos.timestamp && (Date.now() - pos.timestamp) > 30000) {
+            return;
           }
-          this.gpsError = '';
-          if (acc !== null && acc <= 25) {
+          const acc = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+
+          // Abaikan bacaan yang jauh lebih buruk jika sudah mengunci GPS presisi
+          if (this.accuracy !== null && this.accuracy <= 60 && acc !== null && acc > 300) {
+            return;
+          }
+
+          if (!this.hasLocation && acc !== null && acc > 800 && this.coarseTimer !== null) {
+            if (!this.deferredCoarse || acc < this.deferredCoarse.acc) {
+              this.deferredCoarse = { lat, lng, acc };
+              this.coarsePendingAcc = acc;
+            }
+            return;
+          }
+
+          if (!this.hasLocation || this.accuracy === null || (acc !== null && acc <= this.accuracy)) {
+            this.applySample(lat, lng, acc);
+          }
+
+          if (acc !== null && acc <= 15) {
             this.stopWatch();
           }
         },
         err => {
-          if (!this.hasLocation) {
+          if (!this.hasLocation && !this.deferredCoarse) {
             if (err && err.code === 1) {
               this.gpsError = 'Izin lokasi ditolak browser. Aktifkan izin GPS untuk check-in/out.';
             } else if (err && err.code === 3) {
@@ -86,7 +164,7 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
         },
         opts
       );
-      this.stopTimer = setTimeout(() => this.stopWatch(), 12000);
+      this.stopTimer = setTimeout(() => this.stopWatch(), 25000);
     },
     get hasLocation() {
       return this.lat !== '' && this.lng !== '' && Number.isFinite(Number(this.lat)) && Number.isFinite(Number(this.lng));
@@ -131,7 +209,8 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
         </div>
         <div x-show="gpsError" x-text="gpsError" class="mt-1" style="font-size: 12.5px; color: var(--erp-danger);"></div>
         <div x-show="locating && !hasLocation && !gpsError" class="mt-1" style="font-size: 12px; color: var(--erp-text-muted);">
-          Mendeteksi koordinat GPS terkini...
+          <span x-show="!coarsePendingAcc">Mendeteksi koordinat GPS presisi...</span>
+          <span x-show="coarsePendingAcc">Menunggu GPS presisi (sinyal awal masih kasar ±<span x-text="coarsePendingAcc"></span> m)...</span>
         </div>
         <div x-show="hasLocation && !gpsError" class="mt-1 tnum" style="font-size: 12px;" :style="{ color: isWithinRadius ? 'var(--erp-success)' : 'var(--erp-danger)' }">
           Koordinat (<span x-text="Number(lat).toFixed(6)"></span>, <span x-text="Number(lng).toFixed(6)"></span>)
@@ -146,13 +225,16 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
           </template>
         </div>
         <div x-show="isLowAccuracy && !gpsError" class="mt-1" style="font-size: 11.5px; color: var(--erp-warning, #b45309);">
-          Akurasi lokasi perangkat masih rendah (kemungkinan estimasi Wi-Fi/IP). Tekan <strong>Perbarui GPS</strong> atau gunakan perangkat dengan GPS aktif.
+          Akurasi lokasi rendah (estimasi Wi-Fi/IP atau <em>Approximate Location</em>). Untuk hasil akurat, buka dari HP dengan GPS aktif &amp; izinkan <strong>Lokasi Akurat (Precise)</strong>.
         </div>
       </div>
 
       <div class="d-flex flex-wrap align-items-center gap-2">
         <button type="button" class="btn btn-outline-secondary btn-sm" @click="locate()" :disabled="locating" title="Ambil ulang koordinat GPS terbaru">
           <?= erp_icon('map-pin', 14) ?> <span x-text="locating ? 'Mendeteksi...' : 'Perbarui GPS'">Perbarui GPS</span>
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" x-show="hasValidOffice" @click="toggleMap()">
+          <span x-text="showMap ? 'Tutup Peta' : 'Lihat Peta'">Lihat Peta</span>
         </button>
         <form method="get" action="<?= base_url('home') ?>">
           <select name="lokpres" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Pilih lokasi presensi">
@@ -169,6 +251,14 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
         <a href="<?= base_url('ketidakhadiran/form') ?>" class="btn btn-outline-secondary btn-sm">
           <?= erp_icon('file-text', 14) ?> Ajukan Cuti / Izin
         </a>
+      </div>
+    </div>
+
+    <div x-show="showMap && hasValidOffice" class="border-top px-3 py-2" style="border-color: var(--erp-border) !important;">
+      <div id="emp-geofence-map" style="height: 220px; width: 100%; border-radius: var(--erp-r-sm); border: 1px solid var(--erp-border); background: var(--erp-surface-subtle);"></div>
+      <div class="d-flex flex-wrap justify-content-between gap-2 mt-1" style="font-size: 11.5px; color: var(--erp-text-muted);">
+        <span>Biru: Area radius kantor · Titik hijau/merah: Posisi Anda · Garis putus oranye: Margin akurasi GPS.</span>
+        <span id="emp-map-fallback" class="d-none">Peta tidak dapat dimuat (offline/CDN terblokir), pengecekan jarak tetap berjalan.</span>
       </div>
     </div>
   </div>
@@ -228,6 +318,7 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
               <input type="hidden" name="lokasi_presensi" value="<?= (int) $lokpret ?>">
               <input type="hidden" name="latitude_pegawai" :value="lat">
               <input type="hidden" name="longitude_pegawai" :value="lng">
+              <input type="hidden" name="gps_accuracy" :value="accuracy ?? ''">
               <input type="hidden" name="tanggal_masuk" value="<?= date('Y-m-d') ?>">
               <input type="hidden" name="jam_masuk" value="<?= date('H:i:s') ?>">
               <button type="submit" class="btn btn-primary w-100 py-2" :disabled="!hasLocation">
@@ -264,6 +355,7 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
               <input type="hidden" name="lokasi_presensi" value="<?= (int) $lokpret ?>">
               <input type="hidden" name="latitude_pegawai" :value="lat">
               <input type="hidden" name="longitude_pegawai" :value="lng">
+              <input type="hidden" name="gps_accuracy" :value="accuracy ?? ''">
               <input type="hidden" name="tanggal_keluar" value="<?= date('Y-m-d') ?>">
               <input type="hidden" name="jam_keluar" value="<?= date('H:i:s') ?>">
               <button type="submit" class="btn btn-outline-danger w-100 py-2" :disabled="!hasLocation">
@@ -321,4 +413,80 @@ $sudahKeluar  = is_array($get_presensi) && ! empty($get_presensi['jam_keluar']) 
   </div>
 </div>
 
+<?= $this->endSection() ?>
+<?= $this->section('scripts') ?>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  (function () {
+    let map = null;
+    let officeMarker = null;
+    let officeCircle = null;
+    let userMarker = null;
+    let accCircle = null;
+
+    function ensureMap(lat, lng, radius) {
+      if (map) return true;
+      const el = document.getElementById('emp-geofence-map');
+      if (!el) return false;
+      if (typeof L === 'undefined') {
+        const fb = document.getElementById('emp-map-fallback');
+        if (fb) fb.classList.remove('d-none');
+        return false;
+      }
+
+      const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+      const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri' });
+      map = L.map(el, { center: [lat, lng], zoom: 16, layers: [osm] });
+      L.control.layers({ 'Peta Jalan': osm, 'Satelit': sat }, null, { position: 'topright' }).addTo(map);
+
+      officeMarker = L.marker([lat, lng]).addTo(map).bindPopup('Lokasi Kantor');
+      officeCircle = L.circle([lat, lng], {
+        color: '#1D4ED8', fillColor: '#1D4ED8', fillOpacity: 0.14, weight: 1.5, radius: radius || 100
+      }).addTo(map);
+
+      return true;
+    }
+
+    window.ErpEmpMiniMap = {
+      update(cfg) {
+        if (!ensureMap(cfg.officeLat, cfg.officeLng, cfg.officeRadius)) return;
+        if (cfg.forceResize) {
+          setTimeout(() => map.invalidateSize(), 60);
+        }
+
+        officeMarker.setLatLng([cfg.officeLat, cfg.officeLng]);
+        officeCircle.setLatLng([cfg.officeLat, cfg.officeLng]).setRadius(cfg.officeRadius || 100);
+
+        if (cfg.userLat !== null && cfg.userLng !== null) {
+          const dotColor = cfg.withinRadius ? '#15803D' : '#B91C1C';
+          if (!userMarker) {
+            userMarker = L.circleMarker([cfg.userLat, cfg.userLng], {
+              radius: 7, color: '#ffffff', weight: 2, fillColor: dotColor, fillOpacity: 1
+            }).addTo(map).bindPopup('Posisi Anda');
+          } else {
+            userMarker.setLatLng([cfg.userLat, cfg.userLng]).setStyle({ fillColor: dotColor });
+          }
+
+          if (cfg.accuracy !== null && cfg.accuracy > 0) {
+            if (!accCircle) {
+              accCircle = L.circle([cfg.userLat, cfg.userLng], {
+                color: '#d97706', fillColor: '#f59e0b', fillOpacity: 0.12, weight: 1, dashArray: '4 4', radius: cfg.accuracy
+              }).addTo(map);
+            } else {
+              accCircle.setLatLng([cfg.userLat, cfg.userLng]).setRadius(cfg.accuracy);
+            }
+          } else if (accCircle) {
+            map.removeLayer(accCircle);
+            accCircle = null;
+          }
+
+          const bounds = L.latLngBounds([[cfg.officeLat, cfg.officeLng], [cfg.userLat, cfg.userLng]]);
+          map.fitBounds(bounds.pad(0.28), { maxZoom: 17 });
+        } else {
+          map.setView([cfg.officeLat, cfg.officeLng], 16);
+        }
+      }
+    };
+  })();
+</script>
 <?= $this->endSection() ?>

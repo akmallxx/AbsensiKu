@@ -147,14 +147,16 @@ class Home extends BaseController
                 ->with('error', 'Profil wajah Anda belum terdaftar. Daftarkan wajah terlebih dahulu untuk presensi.');
         }
 
-        $latPeg   = GeoService::parseCoordinate($this->request->getPost('latitude_pegawai'), -90.0, 90.0);
-        $lonPeg   = GeoService::parseCoordinate($this->request->getPost('longitude_pegawai'), -180.0, 180.0);
-        $lokasiId = (int) $this->request->getPost('lokasi_presensi');
+        $latPeg      = GeoService::parseCoordinate($this->request->getPost('latitude_pegawai'), -90.0, 90.0);
+        $lonPeg      = GeoService::parseCoordinate($this->request->getPost('longitude_pegawai'), -180.0, 180.0);
+        $rawAcc      = $this->request->getPost('gps_accuracy');
+        $gpsAccuracy = is_numeric($rawAcc) ? (float) $rawAcc : null;
+        $lokasiId    = (int) $this->request->getPost('lokasi_presensi');
 
         $lokasiModel = new LokasiPresensiModel();
         $lokasi      = $lokasiId > 0 ? $lokasiModel->find($lokasiId) : null;
 
-        $check = GeoService::checkGeofence($latPeg, $lonPeg, $lokasi);
+        $check = GeoService::checkGeofence($latPeg, $lonPeg, $lokasi, $gpsAccuracy);
         if (! $check['ok']) {
             return redirect()->to(base_url('home'))->with('error', $check['error']);
         }
@@ -163,6 +165,8 @@ class Home extends BaseController
 
         session()->set('presensi_geofence_in', [
             'lokasi_id'   => (int) $lokasi['id'],
+            'distance'    => $check['distance'],
+            'accuracy'    => $check['accuracy'],
             'verified_at' => time(),
         ]);
 
@@ -253,7 +257,11 @@ class Home extends BaseController
         }
 
         session()->remove('presensi_geofence_in');
-        AuditService::log('create', 'dat_presensi', $insertId, "Presensi masuk di {$lokasiNama} (Wajah {$faceValidation['confidence']}%)");
+        $geoMeta = 'jarak ' . (int) ($geofence['distance'] ?? 0) . 'm';
+        if (isset($geofence['accuracy']) && $geofence['accuracy'] !== null) {
+            $geoMeta .= ', akurasi ±' . (int) $geofence['accuracy'] . 'm';
+        }
+        AuditService::log('create', 'dat_presensi', $insertId, "Presensi masuk di {$lokasiNama} (Wajah {$faceValidation['confidence']}%, {$geoMeta})");
         $this->sendDiscordWebhook('**' . session()->get('nama') . "** presensi masuk **{$lokasiNama}** pukul **{$jamMasuk}** ({$tanggalMasuk}).");
         session()->setFlashdata('success', 'Presensi masuk berhasil dicatat.');
 
@@ -275,14 +283,16 @@ class Home extends BaseController
             return redirect()->to(base_url('home'))->with('error', 'Data presensi masuk tidak ditemukan.');
         }
 
-        $latPeg   = GeoService::parseCoordinate($this->request->getPost('latitude_pegawai'), -90.0, 90.0);
-        $lonPeg   = GeoService::parseCoordinate($this->request->getPost('longitude_pegawai'), -180.0, 180.0);
-        $lokasiId = (int) ($this->request->getPost('lokasi_presensi') ?: ($row['lokasi_presensi'] ?? 0));
+        $latPeg      = GeoService::parseCoordinate($this->request->getPost('latitude_pegawai'), -90.0, 90.0);
+        $lonPeg      = GeoService::parseCoordinate($this->request->getPost('longitude_pegawai'), -180.0, 180.0);
+        $rawAcc      = $this->request->getPost('gps_accuracy');
+        $gpsAccuracy = is_numeric($rawAcc) ? (float) $rawAcc : null;
+        $lokasiId    = (int) ($this->request->getPost('lokasi_presensi') ?: ($row['lokasi_presensi'] ?? 0));
 
         $lokasiModel = new LokasiPresensiModel();
         $lokasi      = $lokasiId > 0 ? $lokasiModel->find($lokasiId) : null;
 
-        $check = GeoService::checkGeofence($latPeg, $lonPeg, $lokasi);
+        $check = GeoService::checkGeofence($latPeg, $lonPeg, $lokasi, $gpsAccuracy);
         if (! $check['ok']) {
             return redirect()->to(base_url('home'))->with('error', $check['error']);
         }
@@ -292,6 +302,8 @@ class Home extends BaseController
         session()->set('presensi_geofence_out', [
             'presensi_id' => (int) $id,
             'lokasi_id'   => (int) $lokasi['id'],
+            'distance'    => $check['distance'],
+            'accuracy'    => $check['accuracy'],
             'verified_at' => time(),
         ]);
 
@@ -360,7 +372,11 @@ class Home extends BaseController
         ]);
 
         session()->remove('presensi_geofence_out');
-        AuditService::log('update', 'dat_presensi', $id, "Presensi keluar dicatat (Wajah {$faceValidation['confidence']}%)");
+        $geoMeta = 'jarak ' . (int) ($geofence['distance'] ?? 0) . 'm';
+        if (isset($geofence['accuracy']) && $geofence['accuracy'] !== null) {
+            $geoMeta .= ', akurasi ±' . (int) $geofence['accuracy'] . 'm';
+        }
+        AuditService::log('update', 'dat_presensi', $id, "Presensi keluar dicatat (Wajah {$faceValidation['confidence']}%, {$geoMeta})");
         $this->sendDiscordWebhook('**' . session()->get('nama') . "** presensi keluar pukul **{$jamKeluar}** ({$tanggalKeluar}).");
         session()->setFlashdata('success', 'Presensi keluar berhasil dicatat.');
 

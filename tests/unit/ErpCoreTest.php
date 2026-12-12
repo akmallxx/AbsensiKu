@@ -155,12 +155,14 @@ final class ErpCoreTest extends CIUnitTestCase
         $this->assertLessThanOrEqual(115, $dist);
 
         $lokasi = ['latitude' => '-7.874859', 'longitude' => '110.35969', 'radius' => 100];
-        $inside = GeoService::checkGeofence(-7.874859, 110.35969, $lokasi);
+        $inside = GeoService::checkGeofence(-7.874859, 110.35969, $lokasi, 12.4);
         $this->assertTrue($inside['ok']);
+        $this->assertSame(12, $inside['accuracy']);
 
-        $outside = GeoService::checkGeofence(-6.2, 106.816666, $lokasi);
+        $outside = GeoService::checkGeofence(-6.2, 106.816666, $lokasi, 1850.0);
         $this->assertFalse($outside['ok']);
         $this->assertNotNull($outside['error']);
+        $this->assertStringContainsString('1,850 m', (string) $outside['error']);
     }
 
     public function testAttendancePolicyServiceRespectsShiftAndGracePeriod(): void
