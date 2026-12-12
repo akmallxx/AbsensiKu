@@ -1,18 +1,5 @@
-# Stage 1: Install production PHP dependencies
-FROM composer:2 AS vendor
-WORKDIR /app
-
-COPY composer.json composer.lock ./
-RUN composer install \
-    --no-dev \
-    --prefer-dist \
-    --no-interaction \
-    --no-progress \
-    --optimize-autoloader \
-    --no-scripts
-
-# Stage 2: Production runtime (PHP 8.3 FPM + Nginx + OPcache + Redis)
-FROM php:8.3-fpm-alpine
+# Stage 1: Base runtime (PHP 8.3 FPM + Nginx + OPcache + Redis + required extensions)
+FROM php:8.3-fpm-alpine AS runtime
 
 RUN apk add --no-cache \
         nginx \
@@ -47,6 +34,24 @@ RUN apk add --no-cache \
     && php -m | grep -qi '^curl$' \
     && apk del .build-deps \
     && rm -rf /tmp/pear /var/cache/apk/*
+
+# Stage 2: Install production PHP dependencies on exact PHP 8.3 + ext-intl runtime
+FROM runtime AS vendor
+ENV COMPOSER_ALLOW_SUPERUSER=1
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+WORKDIR /app
+
+COPY composer.json composer.lock ./
+RUN composer install \
+    --no-dev \
+    --prefer-dist \
+    --no-interaction \
+    --no-progress \
+    --optimize-autoloader \
+    --no-scripts
+
+# Stage 3: Final production image
+FROM runtime
 
 ENV TZ=Asia/Jakarta
 WORKDIR /var/www/html
