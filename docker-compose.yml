@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   proxy:
-    image: traefik:v3.2
+    image: traefik:v3
     restart: unless-stopped
     command:
       - "--providers.docker=true"
