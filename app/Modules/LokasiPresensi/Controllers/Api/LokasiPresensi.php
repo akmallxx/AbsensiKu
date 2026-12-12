@@ -2,25 +2,17 @@
 
 namespace Modules\LokasiPresensi\Controllers\Api;
 
+use App\Core\BaseApiController;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
-use CodeIgniter\RESTful\ResourceController;
 
-class LokasiPresensi extends ResourceController
+class LokasiPresensi extends BaseApiController
 {
     protected $modelName = 'Modules\LokasiPresensi\Models\LokasiPresensiModel';
     protected $format    = 'json';
 
-    // Fungsi untuk validasi API key
-    private function validateApiKey()
+    protected function validateApiKey(): bool
     {
-        $apiKey = $this->request->getVar('api_key');
-        $validApiKey = env('app.API_KEY'); // Ambil API key dari environment
-
-        if (!$apiKey || $apiKey !== $validApiKey) {
-            return false;
-        }
-
-        return true;
+        return parent::validateApiKey();
     }
 
     // GET /lokasi_presensi

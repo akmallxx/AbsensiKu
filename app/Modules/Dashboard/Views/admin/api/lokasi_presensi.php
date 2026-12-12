@@ -1,4 +1,4 @@
-<?= $this->extend('admin/layout.php'); ?>
+<?= $this->extend('layouts/erp') ?>
 <?= $this->section('content'); ?>
 
 <div class="container mt-5">

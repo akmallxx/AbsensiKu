@@ -2,13 +2,13 @@
 
 namespace Modules\Pegawai\Controllers\Api;
 
-use CodeIgniter\RESTful\ResourceController;
+use App\Core\BaseApiController;
 use Modules\Pegawai\Models\PegawaiModel;
 use Modules\Auth\Models\UserModel;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
 use Modules\Jabatan\Models\JabatanModel;
 
-class Pegawai extends ResourceController
+class Pegawai extends BaseApiController
 {
     protected $pegawaiModel;
     protected $userModel;
@@ -23,24 +23,9 @@ class Pegawai extends ResourceController
         $this->jabatanModel = new JabatanModel();
     }
 
-    // API key Validation
-    private function validateApiKey()
+    protected function validateApiKey(): bool
     {
-        $authorizationHeader = $this->request->getHeaderLine('Authorization');
-        
-        if (strpos($authorizationHeader, 'Bearer ') === 0) {
-            $apiKey = substr($authorizationHeader, 7);
-        } else {
-            $apiKey = $this->request->getVar('api_key');
-        }
-    
-        $validApiKey = env('app.API_KEY');
-    
-        if ($apiKey !== $validApiKey) {
-            return false;
-        }
-    
-        return true;
+        return parent::validateApiKey();
     }
 
     public function index()

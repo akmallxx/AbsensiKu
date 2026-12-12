@@ -1,0 +1,58 @@
+:root {
+  /* Fonts */
+  --erp-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --erp-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Neutral Surfaces */
+  --erp-bg: #F8FAFC;
+  --erp-surface: #FFFFFF;
+  --erp-surface-subtle: #F1F5F9;
+  --erp-surface-hover: #F8FAFC;
+
+  /* Hairline Borders */
+  --erp-border: #E2E8F0;
+  --erp-border-strong: #CBD5E1;
+
+  /* Ink */
+  --erp-text: #0F172A;
+  --erp-text-secondary: #475569;
+  --erp-text-muted: #64748B;
+
+  /* Single Brand Accent */
+  --erp-primary: #1D4ED8;
+  --erp-primary-hover: #1E40AF;
+  --erp-primary-soft: #EFF6FF;
+  --erp-primary-border: #BFDBFE;
+
+  /* Semantic Status Colors (Data-only) */
+  --erp-success: #15803D;
+  --erp-success-bg: #F0FDF4;
+  --erp-success-border: #BBF7D0;
+
+  --erp-warning: #B45309;
+  --erp-warning-bg: #FFFBEB;
+  --erp-warning-border: #FDE68A;
+
+  --erp-danger: #B91C1C;
+  --erp-danger-bg: #FEF2F2;
+  --erp-danger-border: #FECACA;
+
+  --erp-info: #0369A1;
+  --erp-info-bg: #F0F9FF;
+  --erp-info-border: #BAE6FD;
+
+  /* Discipline Radii */
+  --erp-r-xs: 4px;
+  --erp-r-sm: 6px;
+  --erp-r-md: 8px;
+  --erp-r-lg: 10px;
+
+  /* Layout Dimensions */
+  --erp-sidebar-w: 244px;
+  --erp-sidebar-collapsed-w: 64px;
+  --erp-topbar-h: 52px;
+
+  /* Micro Elevation (ONLY for floating popovers/dropdowns/modals) */
+  --erp-shadow-popover: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --erp-focus-ring: 0 0 0 3px rgba(29, 78, 216, 0.16);
+}

@@ -2,24 +2,16 @@
 
 namespace Modules\Presensi\Controllers\Api;
 
-use CodeIgniter\RESTful\ResourceController;
+use App\Core\BaseApiController;
 use Modules\Presensi\Models\PresensiModel;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
 use Modules\Pegawai\Models\PegawaiModel;
 
-class RekapHarian extends ResourceController
+class RekapHarian extends BaseApiController
 {
-    // Fungsi untuk validasi API key
-    private function validateApiKey()
+    protected function validateApiKey(): bool
     {
-        $apiKey = $this->request->getVar('api_key');
-        $validApiKey = env('app.API_KEY'); // Ambil API key dari environment
-
-        if (!$apiKey || $apiKey !== $validApiKey) {
-            return false;
-        }
-
-        return true;
+        return parent::validateApiKey();
     }
 
     // https://domain.com/api/rekap_presensi?date=2024-10-22

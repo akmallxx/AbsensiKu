@@ -3,174 +3,290 @@
 namespace Modules\Presensi\Controllers\Admin;
 
 use App\Controllers\BaseController;
-use Modules\Presensi\Models\PresensiModel;
+use App\Core\AttendancePolicyService;
+use App\Core\AuditService;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
 use Modules\Pegawai\Models\PegawaiModel;
+use Modules\Presensi\Models\PresensiModel;
 
 class RekapHarian extends BaseController
 {
     public function index()
     {
         $presensiModel = new PresensiModel();
-        $lokasi_presensi = new LokasiPresensiModel();
-        $tanggal = $this->request->getGet('tanggal') ?: date('Y-m-d');
+        $tanggal       = $this->request->getGet('tanggal') ?: date('Y-m-d');
+        $q             = trim((string) $this->request->getGet('q'));
+        $branch        = $this->request->getGet('branch') ?: erp_active_branch_id();
 
-        $rekap_harian = $presensiModel->select('dat_presensi.*, mst_pegawai.nama')
-            ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai')
-            ->where('tanggal_masuk', $tanggal)
-            ->findAll();
+        $builder = $presensiModel
+            ->select('dat_presensi.*, mst_pegawai.nama, mst_pegawai.nip, mst_lokasi_presensi.nama_lokasi, mst_lokasi_presensi.jam_masuk as batas_masuk')
+            ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai', 'left')
+            ->join('mst_lokasi_presensi', 'mst_lokasi_presensi.id = dat_presensi.lokasi_presensi', 'left')
+            ->where('dat_presensi.tanggal_masuk', $tanggal);
 
-        foreach ($rekap_harian as &$rh) {
-            $batas_waktu = $this->getBatasWaktu($rh['lokasi_presensi']);
-            $rh['status'] = $rh['jam_masuk'] ? 'Hadir' : 'Tidak Hadir';
-            $rh['keterlambatan'] = $rh['jam_masuk'] ? $this->calculateDelay($rh['jam_masuk'], $batas_waktu['jam_masuk']) : 'Belum Masuk';
-            $rh['hari'] = $this->getHari($rh['tanggal_masuk']);
-            $rh['lokpres'] = $lokasi_presensi->find($rh['lokasi_presensi']);
+        if ($branch) {
+            $builder->where('dat_presensi.lokasi_presensi', (int) $branch);
+        }
+        if ($q !== '') {
+            $builder->groupStart()
+                ->like('mst_pegawai.nama', $q)
+                ->orLike('mst_pegawai.nip', $q)
+                ->groupEnd();
         }
 
-        $data = [
-            'title' => 'Data Presensi Harian',
-            'rekap_harian' => $rekap_harian,
-            'tanggal' => $tanggal
-        ];
+        $rekapHarian = $builder->orderBy('dat_presensi.jam_masuk', 'ASC')->paginate(20, 'rekap');
 
-        return view('Modules\Presensi\Views\admin\rekap_harian\rekap_harian', $data);
-    }
-
-    private function getHari($tanggal)
-    {
-        $hari = date('l', strtotime($tanggal));
-        $daftar_hari = [
-            'Sunday' => 'Minggu', 'Monday' => 'Senin', 'Tuesday' => 'Selasa',
-            'Wednesday' => 'Rabu', 'Thursday' => 'Kamis', 'Friday' => 'Jumat', 'Saturday' => 'Sabtu'
-        ];
-        return $daftar_hari[$hari];
-    }
-
-    private function getBatasWaktu($id_lokasi)
-    {
-        $db = \Config\Database::connect();
-        $builder = $db->table('mst_lokasi_presensi');
-        $builder->select('jam_masuk, jam_pulang');
-        $builder->where('id', $id_lokasi);
-        $query = $builder->get();
-        return $query->getRowArray();
-    }
-
-    private function calculateDelay($jam_masuk, $batas_masuk)
-    {
-        $jam_masuk_dt = new \DateTime($jam_masuk);
-        $batas_masuk_dt = new \DateTime($batas_masuk);
-
-        if ($jam_masuk_dt > $batas_masuk_dt) {
-            $interval = $jam_masuk_dt->diff($batas_masuk_dt);
-            $jam = $interval->h;
-            $menit = $interval->i;
-            $result = '';
-            if ($jam > 0) { $result .= $jam . ' jam '; }
-            if ($menit > 0 || $jam > 0) { $result .= $menit . ' menit'; }
-            return 'Terlambat ' . $result;
-        } else {
-            return 'Tepat Waktu';
+        foreach ($rekapHarian as &$rh) {
+            $sched = AttendancePolicyService::resolveShiftSchedule(
+                (int) $rh['id_pegawai'],
+                (string) $rh['tanggal_masuk'],
+                ['id' => $rh['lokasi_presensi'] ?? null, 'jam_masuk' => $rh['batas_masuk'] ?: '09:00:00']
+            );
+            $eval                = AttendancePolicyService::evaluateLateness($rh['jam_masuk'] ?? '', $sched['start_time'], $sched['grace_minutes']);
+            $dur                 = AttendancePolicyService::calculateDuration(
+                $rh['jam_masuk'] ?? '',
+                $rh['jam_keluar'] ?? '',
+                $rh['tanggal_masuk'] ?? null,
+                $rh['tanggal_keluar'] ?? null
+            );
+            $rh['keterlambatan'] = $eval['label'];
+            $rh['durasi']        = $dur['label'];
+            $rh['missing_out']   = empty($rh['jam_keluar']) || $rh['jam_keluar'] === '00:00:00';
         }
-    }
+        unset($rh);
 
-    private function calculateDuration($jam_masuk, $jam_keluar)
-    {
-        if (!$jam_masuk || !$jam_keluar) return '';
-        $jam_masuk_dt = new \DateTime($jam_masuk);
-        $jam_keluar_dt = new \DateTime($jam_keluar);
-        $interval = $jam_masuk_dt->diff($jam_keluar_dt);
-        return $interval->format('%h jam %i menit');
+        // Identify active employees who have not checked in on $tanggal (human-error & Alpha monitoring)
+        $db         = \Config\Database::connect();
+        $pegBuilder = $db->table('mst_pegawai p')
+            ->select('p.id, p.nip, p.nama, p.lokasi_presensi, p.join_date, lp.nama_lokasi, lp.jam_masuk, lp.jam_pulang, lp.zona_waktu, lp.work_days')
+            ->join('mst_users u', 'u.id_pegawai = p.id', 'left')
+            ->join('mst_lokasi_presensi lp', 'lp.id = p.lokasi_presensi', 'left')
+            ->where('u.status', 'Aktif');
+        if ($branch) {
+            $pegBuilder->where('p.lokasi_presensi', (int) $branch);
+        }
+        if ($q !== '') {
+            $pegBuilder->groupStart()
+                ->like('p.nama', $q)
+                ->orLike('p.nip', $q)
+                ->groupEnd();
+        }
+        $activeEmployees = $pegBuilder->orderBy('p.nama', 'ASC')->get()->getResultArray();
+
+        $dayStats = AttendancePolicyService::summarizePeriodForEmployees($activeEmployees, $tanggal, $tanggal, $db, true);
+
+        $checkedInIds = [];
+        foreach ($db->table('dat_presensi')->select('id_pegawai')->where('tanggal_masuk', $tanggal)->get()->getResultArray() as $ci) {
+            $checkedInIds[(int) $ci['id_pegawai']] = true;
+        }
+
+        $missingCheckins = [];
+        $summaryCounts   = [
+            'present' => 0,
+            'late'    => 0,
+            'leave'   => 0,
+            'alpha'   => 0,
+            'pending' => 0,
+            'holiday' => 0,
+        ];
+
+        foreach ($activeEmployees as $emp) {
+            $eid  = (int) $emp['id'];
+            $stat = $dayStats[$eid] ?? null;
+            $day  = $stat['daily'][0] ?? null;
+            $code = $day['code'] ?? 'pending';
+            if (isset($summaryCounts[$code])) {
+                $summaryCounts[$code]++;
+            }
+
+            if (! isset($checkedInIds[$eid]) && $day && ! in_array($code, ['holiday', 'pre_join'], true)) {
+                $emp['day_code']   = $code;
+                $emp['day_status'] = $day['status'];
+                $emp['leave_note'] = $code === 'leave' ? ($day['note'] ?? 'Izin / Cuti') : null;
+                $missingCheckins[] = $emp;
+            }
+        }
+
+        $holidayMap  = AttendancePolicyService::getHolidayMap($tanggal, $tanggal, $branch ? (int) $branch : null, $db);
+        $holidayName = $holidayMap[$tanggal] ?? null;
+
+        return view('Modules\Presensi\Views\admin\rekap_harian\rekap_harian', [
+            'title'           => 'Presensi Harian',
+            'subtitle'        => 'Monitoring check-in, check-out, keterlambatan, izin, dan pegawai tidak hadir (Alpha).',
+            'rekap_harian'    => $rekapHarian,
+            'missingCheckins' => $missingCheckins,
+            'summaryCounts'   => $summaryCounts,
+            'holidayName'     => $holidayName,
+            'pager'           => $presensiModel->pager,
+            'tanggal'         => $tanggal,
+            'q'               => $q,
+            'branch'          => $branch,
+            'branches'        => erp_branches(),
+        ]);
     }
 
     public function form($id = null)
     {
         $presensiModel = new PresensiModel();
-        $pegawaiModel = new PegawaiModel();
+        $pegawaiModel  = new PegawaiModel();
+        $lokasiModel   = new LokasiPresensiModel();
 
-        $rekap_harian = $id ? $presensiModel->find($id) : null;
-        $data = [
-            'title' => $id ? 'Edit Rekap Harian' : 'Tambah Rekap Harian',
-            'rekap_harian' => $rekap_harian,
-            'pegawai' => $pegawaiModel->findAll()
-        ];
-        return view('Modules\Presensi\Views\admin\rekap_harian\form', $data);
+        $row = $id ? $presensiModel->find($id) : null;
+        if ($id && ! $row) {
+            return redirect()->to(base_url('admin/rekap_harian'))->with('error', 'Data presensi tidak ditemukan.');
+        }
+
+        $prefillPegawaiId = (int) $this->request->getGet('id_pegawai');
+        $prefillTanggal   = trim((string) $this->request->getGet('tanggal'));
+        if (! $row && $prefillPegawaiId > 0) {
+            $peg = $pegawaiModel->find($prefillPegawaiId);
+            $row = [
+                'id_pegawai'      => $prefillPegawaiId,
+                'lokasi_presensi' => (int) ($peg['lokasi_presensi'] ?? 1),
+                'tanggal_masuk'   => $prefillTanggal !== '' ? $prefillTanggal : date('Y-m-d'),
+                'jam_masuk'       => '09:00:00',
+            ];
+        }
+
+        return view('Modules\Presensi\Views\admin\rekap_harian\form', [
+            'title'        => $id ? 'Edit Presensi Harian' : 'Tambah Presensi Harian',
+            'breadcrumbs'  => [
+                ['label' => 'Presensi Harian', 'url' => base_url('admin/rekap_harian')],
+                ['label' => $id ? 'Edit' : 'Tambah'],
+            ],
+            'rekap_harian' => $row,
+            'pegawai'      => $pegawaiModel->orderBy('nama', 'ASC')->findAll(),
+            'lokasiList'   => $lokasiModel->orderBy('nama_lokasi', 'ASC')->findAll(),
+        ]);
     }
 
     public function save($id = null)
     {
         $presensiModel = new PresensiModel();
-        $id_pegawai = $this->request->getPost('id_pegawai');
-        $jam_masuk = $this->request->getPost('jam_masuk');
-        $jam_keluar = $this->request->getPost('jam_keluar');
+        $pegawaiModel  = new PegawaiModel();
+
+        $idPegawai = (int) $this->request->getPost('id_pegawai');
+        $pegawai   = $pegawaiModel->find($idPegawai);
+        if (! $pegawai) {
+            return redirect()->back()->withInput()->with('error', 'Pegawai tidak ditemukan.');
+        }
+
+        $tanggalMasuk  = trim((string) $this->request->getPost('tanggal_masuk'));
+        $jamMasuk      = trim((string) $this->request->getPost('jam_masuk'));
+        $tanggalKeluar = trim((string) $this->request->getPost('tanggal_keluar'));
+        $jamKeluar     = trim((string) $this->request->getPost('jam_keluar'));
+
+        if ($tanggalMasuk === '' || $jamMasuk === '') {
+            return redirect()->back()->withInput()->with('error', 'Tanggal dan jam masuk wajib diisi.');
+        }
+
+        // Prevent duplicate daily attendance records for the same employee & date
+        $dupBuilder = $presensiModel->where('id_pegawai', $idPegawai)->where('tanggal_masuk', $tanggalMasuk);
+        if ($id) {
+            $dupBuilder->where('id !=', (int) $id);
+        }
+        if ($dupBuilder->first()) {
+            return redirect()->back()->withInput()->with('error', 'Data presensi pegawai pada tanggal tersebut sudah ada. Silakan edit data yang sudah tercatat.');
+        }
+
+        if ($jamKeluar !== '' && $tanggalKeluar === '') {
+            $tanggalKeluar = $tanggalMasuk;
+        } elseif ($tanggalKeluar !== '' && $jamKeluar === '') {
+            return redirect()->back()->withInput()->with('error', 'Jam keluar wajib diisi jika tanggal keluar diisi.');
+        }
+
+        if ($jamKeluar !== '') {
+            $dur = AttendancePolicyService::calculateDuration($jamMasuk, $jamKeluar, $tanggalMasuk, $tanggalKeluar);
+            if ($dur['seconds'] <= 0) {
+                return redirect()->back()->withInput()->with('error', 'Waktu keluar harus lebih besar dari waktu masuk.');
+            }
+        }
+
+        $lokasiId = (int) ($this->request->getPost('lokasi_presensi') ?: ($pegawai['lokasi_presensi'] ?? 1));
+        $existing = $id ? $presensiModel->find($id) : null;
 
         $saveData = [
-            'id_pegawai'    => $id_pegawai,
-            'tanggal_masuk' => $this->request->getPost('tanggal_masuk'),
-            'jam_masuk'     => $jam_masuk,
-            'tanggal_keluar'=> $this->request->getPost('tanggal_keluar'),
-            'jam_keluar'    => $jam_keluar,
-            'durasi'        => $this->calculateDuration($jam_masuk, $jam_keluar)
+            'id_pegawai'      => $idPegawai,
+            'tanggal_masuk'   => $tanggalMasuk,
+            'jam_masuk'       => $jamMasuk,
+            'catatan_masuk'   => trim((string) $this->request->getPost('catatan_masuk')),
+            'tanggal_keluar'  => $tanggalKeluar !== '' ? $tanggalKeluar : '0000-00-00',
+            'jam_keluar'      => $jamKeluar !== '' ? $jamKeluar : '00:00:00',
+            'catatan_keluar'  => trim((string) $this->request->getPost('catatan_keluar')),
+            'lokasi_presensi' => $lokasiId,
+            'foto_masuk'      => $existing['foto_masuk'] ?? '',
+            'foto_keluar'     => $existing['foto_keluar'] ?? '',
         ];
 
         if ($id) {
-            $saveData['id'] = $id;
+            $presensiModel->update($id, $saveData);
+        } else {
+            $presensiModel->insert($saveData);
         }
 
-        $presensiModel->save($saveData);
-        session()->setFlashData('success', 'Data rekap harian berhasil disimpan');
+        AuditService::log($id ? 'update' : 'create', 'dat_presensi', $id ?: $presensiModel->getInsertID(), 'Simpan rekap harian pegawai #' . $idPegawai);
 
-        return redirect()->to(base_url('admin/rekap_harian'));
+        return redirect()->to(base_url('admin/rekap_harian?tanggal=' . urlencode($tanggalMasuk)))
+            ->with('success', 'Data presensi harian berhasil disimpan.');
     }
 
     public function detail($id)
     {
         $presensiModel = new PresensiModel();
-        $rekap_harian = $presensiModel->select('dat_presensi.*, mst_pegawai.nip, mst_pegawai.nama, mst_pegawai.lokasi_presensi')
-            ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai')
-            ->find($id);
+        $row           = $presensiModel
+            ->select('dat_presensi.*, mst_pegawai.nip, mst_pegawai.nama, mst_lokasi_presensi.nama_lokasi, mst_lokasi_presensi.jam_masuk as batas_masuk, mst_lokasi_presensi.zona_waktu')
+            ->join('mst_pegawai', 'mst_pegawai.id = dat_presensi.id_pegawai', 'left')
+            ->join('mst_lokasi_presensi', 'mst_lokasi_presensi.id = dat_presensi.lokasi_presensi', 'left')
+            ->where('dat_presensi.id', $id)
+            ->first();
 
-        if (!$rekap_harian) {
-            session()->setFlashData('error', 'Data tidak ditemukan atau sudah dihapus');
-            return redirect()->to(base_url('admin/rekap_harian'));
+        if (! $row) {
+            return redirect()->to(base_url('admin/rekap_harian'))->with('error', 'Data presensi tidak ditemukan.');
         }
 
-        $rekap_harian['hari'] = $this->getHari($rekap_harian['tanggal_masuk']);
-        $batas_waktu = $this->getBatasWaktu($rekap_harian['lokasi_presensi']);
-        $rekap_harian['status'] = $rekap_harian['jam_masuk'] ? 'Hadir' : 'Tidak Hadir';
-        $rekap_harian['keterlambatan'] = $rekap_harian['jam_masuk'] ? $this->calculateDelay($rekap_harian['jam_masuk'], $batas_waktu['jam_masuk']) : 'Belum Masuk';
+        $sched                = AttendancePolicyService::resolveShiftSchedule(
+            (int) $row['id_pegawai'],
+            (string) $row['tanggal_masuk'],
+            ['id' => $row['lokasi_presensi'] ?? null, 'jam_masuk' => $row['batas_masuk'] ?: '09:00:00']
+        );
+        $eval                 = AttendancePolicyService::evaluateLateness($row['jam_masuk'] ?? '', $sched['start_time'], $sched['grace_minutes']);
+        $dur                  = AttendancePolicyService::calculateDuration(
+            $row['jam_masuk'] ?? '',
+            $row['jam_keluar'] ?? '',
+            $row['tanggal_masuk'] ?? null,
+            $row['tanggal_keluar'] ?? null
+        );
+        $row['keterlambatan'] = $eval['label'];
+        $row['durasi']        = $dur['label'];
 
-        $data = [
-            'title' => 'Detail Rekap Harian',
-            'rekap_harian' => $rekap_harian
-        ];
-        return view('Modules\Presensi\Views\admin\rekap_harian\detail', $data);
+        return view('Modules\Presensi\Views\admin\rekap_harian\detail', [
+            'title'        => 'Detail Presensi — ' . ($row['nama'] ?? ''),
+            'breadcrumbs'  => [
+                ['label' => 'Presensi Harian', 'url' => base_url('admin/rekap_harian')],
+                ['label' => 'Detail #' . $row['id']],
+            ],
+            'rekap_harian' => $row,
+        ]);
     }
 
     public function delete($id)
     {
         $presensiModel = new PresensiModel();
-        $rekapHarian = $presensiModel->find($id);
+        $row           = $presensiModel->find($id);
 
-        if ($rekapHarian) {
-            $uploadDir = ROOTPATH . 'public/uploads/';
-            $fotoMasukFile = basename($rekapHarian['foto_masuk'] ?? '');
-            $fotoKeluarFile = basename($rekapHarian['foto_keluar'] ?? '');
-            $fotoMasukPath = $uploadDir . $fotoMasukFile;
-            $fotoKeluarPath = $uploadDir . $fotoKeluarFile;
-
-            if ($fotoMasukFile && file_exists($fotoMasukPath) && !is_dir($fotoMasukPath)) {
-                unlink($fotoMasukPath);
+        if ($row) {
+            $uploadDir = FCPATH . 'uploads/';
+            foreach (['foto_masuk', 'foto_keluar'] as $col) {
+                $file = basename((string) ($row[$col] ?? ''));
+                if ($file !== '' && is_file($uploadDir . $file)) {
+                    unlink($uploadDir . $file);
+                }
             }
-            if ($fotoKeluarFile && file_exists($fotoKeluarPath) && !is_dir($fotoKeluarPath)) {
-                unlink($fotoKeluarPath);
-            }
-
             $presensiModel->delete($id);
-            session()->setFlashData('success', 'Data rekap harian berhasil dihapus');
+            AuditService::log('delete', 'dat_presensi', $id, 'Hapus data presensi #' . $id, $row, null);
+            return redirect()->to(base_url('admin/rekap_harian'))->with('success', 'Data presensi berhasil dihapus.');
         }
 
-        return redirect()->to(base_url('admin/rekap_harian'));
+        return redirect()->to(base_url('admin/rekap_harian'))->with('error', 'Data presensi tidak ditemukan.');
     }
 }

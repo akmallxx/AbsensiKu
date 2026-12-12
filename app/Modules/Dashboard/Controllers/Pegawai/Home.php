@@ -2,370 +2,411 @@
 
 namespace Modules\Dashboard\Controllers\Pegawai;
 
-use Modules\LokasiPresensi\Controllers\Admin\LokasiPresensi;
 use App\Controllers\BaseController;
-use App\Database\Migrations\Pegawai;
-use CodeIgniter\HTTP\ResponseInterface;
+use App\Core\AttendancePolicyService;
+use App\Core\AuditService;
+use App\Core\FaceVerificationService;
+use App\Core\GeoService;
 use Modules\LokasiPresensi\Models\LokasiPresensiModel;
 use Modules\Pegawai\Models\PegawaiModel;
 use Modules\Presensi\Models\PresensiModel;
-use Modules\Auth\Models\UserModel;
 
 class Home extends BaseController
 {
     public function index()
     {
-        $lokasi_presensi = new LokasiPresensiModel();
-        $pegawaiModel = new PegawaiModel();
-        $id_pegawai = session()->get('id_pegawai');
-        $presensi_model = new PresensiModel();
-        $pegawai = $pegawaiModel->where('id', $id_pegawai)->first();
+        $lokasiModel   = new LokasiPresensiModel();
+        $pegawaiModel  = new PegawaiModel();
+        $presensiModel = new PresensiModel();
+        $idPegawai     = (int) session()->get('id_pegawai');
 
-        $lokpres =  $this->request->getGet('lokpres');
-
-        if ($lokpres == null) {
-            $lokpret = (int) $pegawai['lokasi_presensi'];
-        } else {
-            $lokpret = (int) $lokpres;
+        $pegawai = $pegawaiModel->find($idPegawai);
+        if (! $pegawai) {
+            return redirect()->to(base_url('logout'));
         }
 
-        $pegawaiModel->update($id_pegawai, [
-            'lokasi_presensi' => (int) $lokpret
+        $requestedLoc = $this->request->getGet('lokpres');
+        $lokpret      = $requestedLoc ? (int) $requestedLoc : (int) ($pegawai['lokasi_presensi'] ?? 1);
+
+        $lokasiPresensi = $lokasiModel->find($lokpret) ?: $lokasiModel->first();
+        if ($lokasiPresensi) {
+            $lokpret = (int) $lokasiPresensi['id'];
+        }
+
+        $branchNow     = AttendancePolicyService::nowForBranch($lokasiPresensi);
+        $today         = $branchNow['date'];
+        $schedule      = AttendancePolicyService::resolveShiftSchedule($idPegawai, $today, $lokasiPresensi);
+        $todayPresensi = $presensiModel->where('id_pegawai', $idPegawai)
+            ->where('tanggal_masuk', $today)
+            ->first();
+
+        $openPreviousCheckout = $presensiModel->where('id_pegawai', $idPegawai)
+            ->where('tanggal_masuk <', $today)
+            ->groupStart()
+                ->where('jam_keluar', '00:00:00')
+                ->orWhere('jam_keluar', '')
+            ->groupEnd()
+            ->orderBy('tanggal_masuk', 'DESC')
+            ->first();
+
+        $recentRows = $presensiModel->where('id_pegawai', $idPegawai)
+            ->orderBy('tanggal_masuk', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->limit(7)
+            ->findAll();
+
+        foreach ($recentRows as &$rr) {
+            $rowSched        = AttendancePolicyService::resolveShiftSchedule($idPegawai, (string) $rr['tanggal_masuk'], $lokasiPresensi);
+            $eval            = AttendancePolicyService::evaluateLateness($rr['jam_masuk'] ?? '', $rowSched['start_time'], $rowSched['grace_minutes']);
+            $rr['status_tag'] = $eval['is_late'] ? 'terlambat' : 'tepat waktu';
+        }
+        unset($rr);
+
+        return view('Modules\Dashboard\Views\pegawai\index', [
+            'title'                => 'Portal Presensi',
+            'subtitle'             => 'Check-in harian dan ringkasan kehadiran 7 hari terakhir.',
+            'lokasi_presensi'      => $lokasiPresensi ?: [
+                'id'          => 0,
+                'nama_lokasi' => 'Belum diatur',
+                'latitude'    => '0',
+                'longitude'   => '0',
+                'radius'      => 100,
+                'zona_waktu'  => 'WIB',
+                'jam_masuk'   => '09:00:00',
+                'jam_pulang'  => '17:00:00',
+            ],
+            'lokprez'              => $lokasiModel->findAll(),
+            'cek_presensi'         => $todayPresensi ? 1 : 0,
+            'get_presensi'         => $todayPresensi,
+            'pegawai'              => $pegawai,
+            'lokpret'              => $lokpret,
+            'recentRows'           => $recentRows,
+            'schedule'             => $schedule,
+            'branchDate'           => $today,
+            'openPreviousCheckout' => $openPreviousCheckout,
+            'hasFaceProfile'       => FaceVerificationService::getActiveProfiles($idPegawai) !== [],
         ]);
-
-        $data = [
-            'title' => session()->get('role_id') . ' Dashboard',
-            'lokasi_presensi' => $lokasi_presensi->where('id', $lokpret)->first(),
-            'lokprez' => $lokasi_presensi->findAll(),
-            'cek_presensi' => $presensi_model->where('id_pegawai', $id_pegawai)->where('tanggal_masuk', date('Y-m-d'))->countAllResults(),
-            'get_presensi' => $presensi_model->where('id_pegawai', $id_pegawai)->where('tanggal_masuk', date('Y-m-d'))->first() ?? 0,
-            'pegawai' => $pegawai,
-            'lokpret' => $lokpret,
-        ];
-
-        return view('Modules\Dashboard\Views\pegawai\index', $data);
     }
 
-    public function edit()
+    /**
+     * @return list<list<float>>
+     */
+    private function enrolledFaceDescriptors(int $pegawaiId): array
     {
-        $session = session();
-
-        $lokasi_presensi = new LokasiPresensiModel();
-        $pegawaiModel = new PegawaiModel();
-        $userModel = new UserModel();
-
-        $user = $userModel->where('username', $session->get('username'))->first();
-
-        $data = [
-            'title' => 'Edit Data Pegawai',
-            'pegawai' => $pegawaiModel->editPegawai($user['id']),
-            'lokasi_presensi' => $lokasi_presensi->findAll(),
-            'validation' => \Config\Services::validation()
-        ];
-        return view('Modules\Pegawai\Views\pegawai\edit', $data);
-    }
-
-    public function update()
-    {
-        $session = session();
-
-        $userModel = new UserModel();
-        $user = $userModel->where('username', $session->get('username'))->first();
-
-        $id = $user['id'];
-
-        $rules = [
-            'foto' => [
-                'rules' => 'max_size[foto,20480]|mime_in[foto,image/png,image/jpeg]',
-                'errors' => [
-                    'max_size' => 'Ukuran foto melebihi 20MB',
-                    'mime_in' => 'Jenis file yang diizinkan hanya png dan jpeg'
-                ],
-            ],
-            'konfirmasi_password' => [
-                'rules' => 'matches[password]',
-                'errors' => [
-                    'matches' => 'Konfirmasi password tidak cocok!'
-                ],
-            ],
-        ];
-
-        if (!$this->validate($rules)) {
-            $pegawaiModel = new PegawaiModel();
-            $data = [
-                'title' => 'Edit Data Pegawai',
-                'pegawai' => $pegawaiModel->editPegawai($id),
-                'validation' => \Config\Services::validation()
-            ];
-            return view('Modules\Pegawai\Views\pegawai\edit', $data);
-        } else {
-
-            $foto = $this->request->getFile('foto');
-            if ($foto->getError() == 4) {
-                $nama_foto = $this->request->getPost('foto_digunakan');
-            } else {
-                $nama_foto = $foto->getRandomName();
-                $foto->move('profile', $nama_foto);
+        $descriptors = [];
+        foreach (FaceVerificationService::getActiveProfiles($pegawaiId) as $prof) {
+            $vec = FaceVerificationService::parseDescriptor($prof['descriptor_json'] ?? '');
+            if ($vec !== null) {
+                $descriptors[] = $vec;
             }
-
-            $pegawaiModel = new PegawaiModel();
-            $pegawaiModel->update($id, [
-                'nama' => $this->request->getPost('nama'),
-                'jenis_kelamin' => $this->request->getPost('jenis_kelamin'),
-                'alamat' => $this->request->getPost('alamat'),
-                'no_handphone' => $this->request->getPost('no_handphone'),
-                'lokasi_presensi' => $this->request->getPost('lokasi_presensi'),
-                'foto' => $nama_foto
-            ]);
-
-            if ($this->request->getPost('password') == '') {
-                $password = $this->request->getPost('password_digunakan');
-            } else {
-                $password = password_hash($this->request->getPost('password'), PASSWORD_DEFAULT);
-            }
-            // dd($password);
-            $userModel = new UserModel();
-            $userModel
-                ->where('id_pegawai', $id)
-                ->set([
-                    'username' => $this->request->getPost('username'),
-                    'password' => $password,
-                    'status' => 'Aktif',
-                ])
-                ->update();
-
-            $lokasi_presensi = new LokasiPresensiModel();
-
-            $pegawai = $pegawaiModel->detailPegawai($user['id']);
-            $cekPegawai = $pegawaiModel->where('id', $user['id_pegawai'])->first();
-            $session_data = [
-                'username'  => $this->request->getPost('username'),
-                'role_id'   => $session->get('role_id'),
-                'logged_in' => true,
-                'foto'      => base_url($cekPegawai['foto'] ? 'profile/' . $cekPegawai['foto'] : 'profile/nopp.png'),
-                'nama'      => $cekPegawai['nama'],
-                'id_pegawai' => $user['id'],
-                'lokasi' => $lokasi_presensi->where('id', $pegawai['lokasi_presensi'])->first(),
-                'pegawai' => $pegawai
-            ];
-            // $session->destroy();
-            $session->set($session_data);
-
-            session()->setFlashData('success', 'Profile berhasil diubah');
-
-            return redirect()->to(base_url('profile'));
         }
+
+        return $descriptors;
     }
 
-    // Fungsi presensi masuk
+    /**
+     * @return array{ok: bool, decoded?: string, confidence?: float, message?: string}
+     */
+    private function validateMandatoryFaceAndPhoto(int $pegawaiId, string $photoField): array
+    {
+        $fotoRaw = (string) $this->request->getPost($photoField);
+        $fotoRaw = preg_replace('/^data:image\/\w+;base64,/', '', $fotoRaw);
+        $decoded = base64_decode((string) $fotoRaw, true);
+
+        if ($decoded === false || strlen($decoded) <= 1000 || @getimagesizefromstring($decoded) === false) {
+            return [
+                'ok'      => false,
+                'message' => 'Foto wajah wajib diambil dan tidak boleh kosong.',
+            ];
+        }
+
+        $liveDesc       = FaceVerificationService::parseDescriptor($this->request->getPost('face_descriptor'));
+        $livenessPassed = (string) $this->request->getPost('liveness_passed') === '1';
+        $faceCheck      = FaceVerificationService::verifyEmployeeFace($pegawaiId, $liveDesc, $livenessPassed);
+
+        if (! $faceCheck['ok']) {
+            return [
+                'ok'      => false,
+                'message' => (string) $faceCheck['error'],
+            ];
+        }
+
+        return [
+            'ok'         => true,
+            'decoded'    => $decoded,
+            'confidence' => (float) $faceCheck['confidence'],
+        ];
+    }
+
     public function presensi_masuk()
     {
-        $latitude_pegawai = (float) $this->request->getPost('latitude_pegawai');
-        $longitude_pegawai = (float) $this->request->getPost('longitude_pegawai');
-        $latitude_kantor = (float) $this->request->getPost('latitude_kantor');
-        $longitude_kantor = (float) $this->request->getPost('longitude_kantor');
-        $radius = (float) $this->request->getPost('radius');
-
-        // Menghitung jarak
-        $theta = $longitude_pegawai - $longitude_kantor;
-        $jarak = sin(deg2rad($latitude_pegawai)) * sin(deg2rad($latitude_kantor)) + cos(deg2rad($latitude_pegawai)) * cos(deg2rad($latitude_kantor)) * cos(deg2rad($theta));
-        $jarak = acos($jarak);
-        $jarak = rad2deg($jarak);
-        $mil = $jarak * 60 * 1.1515;
-        $jarakPegawai = floor($mil * 1.609344 * 1000); // menggunakan satuan meter
-
-        if ($longitude_pegawai < 1 && $latitude_pegawai < 1) {
-            session()->setFlashdata('saIcon', 'error');
-            session()->setFlashdata('saTitle', "Gagal melakukan presensi masuk!");
-            session()->setFlashdata('saText', "Mohon izinkan akses lokasi anda untuk melakukan dat_presensi.");
-
-            return redirect()->to(base_url('home'));
+        $idPegawai = (int) session()->get('id_pegawai');
+        $faces     = $this->enrolledFaceDescriptors($idPegawai);
+        if ($faces === []) {
+            return redirect()->to(base_url('my/face'))
+                ->with('error', 'Profil wajah Anda belum terdaftar. Daftarkan wajah terlebih dahulu untuk presensi.');
         }
 
-        if ($jarakPegawai <= $radius) {
-            $data = [
-                'title' => 'Ambil Foto Selfie',
-                'id_pegawai' => $this->request->getPost('id_pegawai'),
-                'tanggal_masuk' => $this->request->getPost('tanggal_masuk'),
-                'jam_masuk' => $this->request->getPost('jam_masuk'),
-                'lokasi_presensi' => $this->request->getPost('lokasi_presensi')
-            ];
+        $latPeg      = GeoService::parseCoordinate($this->request->getPost('latitude_pegawai'), -90.0, 90.0);
+        $lonPeg      = GeoService::parseCoordinate($this->request->getPost('longitude_pegawai'), -180.0, 180.0);
+        $rawAcc      = $this->request->getPost('gps_accuracy');
+        $gpsAccuracy = is_numeric($rawAcc) ? (float) $rawAcc : null;
+        $lokasiId    = (int) $this->request->getPost('lokasi_presensi');
 
-            return view('Modules\Dashboard\Views\pegawai\ambil_foto', $data);
-        } else {
-            session()->setFlashdata('saIcon', 'error');
-            session()->setFlashdata('saTitle', "Gagal melakukan presensi masuk!");
-            session()->setFlashdata('saText', "Anda berada " . number_format($jarakPegawai - $radius) . " meter diluar radius dat_presensi.");
+        $lokasiModel = new LokasiPresensiModel();
+        $lokasi      = $lokasiId > 0 ? $lokasiModel->find($lokasiId) : null;
 
-            return redirect()->to(base_url('home'));
+        $check = GeoService::checkGeofence($latPeg, $lonPeg, $lokasi, $gpsAccuracy);
+        if (! $check['ok']) {
+            return redirect()->to(base_url('home'))->with('error', $check['error']);
         }
+
+        $branchNow = AttendancePolicyService::nowForBranch($lokasi);
+
+        session()->set('presensi_geofence_in', [
+            'lokasi_id'   => (int) $lokasi['id'],
+            'distance'    => $check['distance'],
+            'accuracy'    => $check['accuracy'],
+            'verified_at' => time(),
+        ]);
+
+        return view('Modules\Dashboard\Views\pegawai\ambil_foto', [
+            'title'           => 'Konfirmasi Foto Masuk',
+            'id_pegawai'      => $idPegawai,
+            'employeeName'    => (string) session()->get('nama'),
+            'faceDescriptors' => $faces,
+            'tanggal_masuk'   => $branchNow['date'],
+            'jam_masuk'       => $branchNow['time'],
+            'lokasi_presensi' => (int) $lokasi['id'],
+        ]);
     }
 
-    // Fungsi aksi presensi masuk
     public function presensi_masuk_aksi()
     {
-        $request = \Config\Services::request();
-        $id_pegawai = $request->getPost('id_pegawai');
-        $tanggal_masuk = $request->getPost('tanggal_masuk');
-        $jam_masuk = $request->getPost('jam_masuk');
-        $catatan = $request->getPost('catatan_masuk');
-        $lokasi_presensi_id = $request->getPost('lokasi_presensi'); // ID lokasi
+        $idPegawai = (int) session()->get('id_pegawai');
+        $catatan   = trim((string) $this->request->getPost('catatan_masuk'));
+        $lokasiId  = (int) $this->request->getPost('lokasi_presensi');
 
-        // Mengambil nama lokasi dari database
-        $lokasi_presensi_model = new LokasiPresensiModel(); // Pastikan Anda sudah membuat model LokasiModel
-        $lokasi_data = $lokasi_presensi_model->find($lokasi_presensi_id);
-        $lokasi_presensi_nama = $lokasi_data ? $lokasi_data['nama_lokasi'] : 'Lokasi tidak ditemukan'; // Ganti 'nama_lokasi' dengan nama kolom yang sesuai di tabel lokasi
+        $geofence = session()->get('presensi_geofence_in');
+        if (
+            ! is_array($geofence)
+            || (int) ($geofence['lokasi_id'] ?? 0) !== $lokasiId
+            || (time() - (int) ($geofence['verified_at'] ?? 0)) > 600
+        ) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'ok'      => false,
+                'message' => 'Verifikasi lokasi belum dilakukan atau kedaluwarsa. Ulangi check-in dari halaman utama.',
+            ]);
+        }
 
-        $foto_masuk = $request->getPost('foto_masuk');
-        $foto_masuk = str_replace('data:image/jpeg;base64,', '', $foto_masuk);
-        $foto_masuk = base64_decode($foto_masuk);
+        $lokasiModel  = new LokasiPresensiModel();
+        $lokasiData   = $lokasiModel->find($lokasiId);
+        $lokasiNama   = $lokasiData ? $lokasiData['nama_lokasi'] : 'Kantor';
+        $branchNow    = AttendancePolicyService::nowForBranch($lokasiData);
+        $tanggalMasuk = $branchNow['date'];
+        $jamMasuk     = $branchNow['time'];
 
-        $nama_foto = $id_pegawai . '_' . time() . '.jpg';
-        $foto_dir = 'uploads/' . $nama_foto;
-        file_put_contents($foto_dir, $foto_masuk);
+        $presensiModel = new PresensiModel();
+        $alreadyToday  = $presensiModel->where('id_pegawai', $idPegawai)
+            ->where('tanggal_masuk', $tanggalMasuk)
+            ->first();
+        if ($alreadyToday) {
+            session()->remove('presensi_geofence_in');
+            session()->setFlashdata('error', 'Anda sudah tercatat presensi masuk hari ini.');
 
-        $presensi_model = new PresensiModel();
+            return $this->response->setJSON(['ok' => false, 'redirect' => base_url('home')]);
+        }
+
+        $faceValidation = $this->validateMandatoryFaceAndPhoto($idPegawai, 'foto_masuk');
+        if (! $faceValidation['ok']) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'      => false,
+                'message' => $faceValidation['message'],
+            ]);
+        }
+
+        $uploadDir = FCPATH . 'uploads';
+        if (! is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+        $namaFoto = $idPegawai . '_in_' . time() . '.jpg';
+        file_put_contents($uploadDir . DIRECTORY_SEPARATOR . $namaFoto, $faceValidation['decoded']);
+
         $db = \Config\Database::connect();
-
         $db->transStart();
-        $presensi_model->insert([
-            'id_pegawai' => $id_pegawai,
-            'jam_masuk' => $jam_masuk,
-            'tanggal_masuk' => $tanggal_masuk,
-            'foto_masuk' => $nama_foto,
-            'catatan_masuk' => $catatan,
-            'lokasi_presensi' => $lokasi_presensi_id // Anda masih menyimpan ID lokasi di sini
+        $presensiModel->insert([
+            'id_pegawai'      => $idPegawai,
+            'tanggal_masuk'   => $tanggalMasuk,
+            'jam_masuk'       => $jamMasuk,
+            'foto_masuk'      => $namaFoto,
+            'catatan_masuk'   => $catatan,
+            'tanggal_keluar'  => '0000-00-00',
+            'jam_keluar'      => '00:00:00',
+            'foto_keluar'     => '',
+            'catatan_keluar'  => '',
+            'lokasi_presensi' => $lokasiId,
+            'face_verified'   => 1,
+            'face_confidence' => $faceValidation['confidence'],
+            'liveness_passed' => 1,
         ]);
+        $insertId = $presensiModel->getInsertID();
         $db->transComplete();
 
-        if ($db->transStatus() === FALSE) {
-            session()->setFlashdata('saIcon', 'error');
-            session()->setFlashdata('saTitle', "Terjadi kesalahan!");
-            session()->setFlashdata('saText', "Gagal melakukan dat_presensi.");
-            return redirect()->to(base_url('home'));
-        } else {
-            session()->setFlashdata('saIcon', 'success');
-            session()->setFlashdata('saTitle', "Berhasil melakukan presensi masuk!");
-            session()->setFlashdata('saText', ".");
-
-            // Mengirim notifikasi ke Discord dengan nama lokasi
-            $lokasi = session()->get('lokasi');
-            $message = "**" . session()->get('nama') . "** berhasil melakukan presensi masuk **{$lokasi_presensi_nama}** pada jam **{$jam_masuk} {$lokasi['zona_waktu']}** tanggal **{$tanggal_masuk}**.";
-            $this->sendDiscordWebhook($message);
-
-            return redirect()->to(base_url('home'));
+        if ($db->transStatus() === false) {
+            return $this->response->setStatusCode(500)->setJSON(['ok' => false, 'message' => 'Gagal menyimpan presensi masuk.']);
         }
+
+        session()->remove('presensi_geofence_in');
+        $geoMeta = 'jarak ' . (int) ($geofence['distance'] ?? 0) . 'm';
+        if (isset($geofence['accuracy']) && $geofence['accuracy'] !== null) {
+            $geoMeta .= ', akurasi ±' . (int) $geofence['accuracy'] . 'm';
+        }
+        AuditService::log('create', 'dat_presensi', $insertId, "Presensi masuk di {$lokasiNama} (Wajah {$faceValidation['confidence']}%, {$geoMeta})");
+        $this->sendDiscordWebhook('**' . session()->get('nama') . "** presensi masuk **{$lokasiNama}** pukul **{$jamMasuk}** ({$tanggalMasuk}).");
+        session()->setFlashdata('success', 'Presensi masuk berhasil dicatat.');
+
+        return $this->response->setJSON(['ok' => true, 'redirect' => base_url('home')]);
     }
 
-    // Fungsi presensi keluar
     public function presensi_keluar($id)
     {
-        $latitude_pegawai = (float) $this->request->getPost('latitude_pegawai');
-        $longitude_pegawai = (float) $this->request->getPost('longitude_pegawai');
-        $latitude_kantor = (float) $this->request->getPost('latitude_kantor');
-        $longitude_kantor = (float) $this->request->getPost('longitude_kantor');
-        $radius = $this->request->getPost('radius');
-
-        // Menghitung jarak
-        $theta = $longitude_pegawai - $longitude_kantor;
-        $jarak = sin(deg2rad($latitude_pegawai)) * sin(deg2rad($latitude_kantor)) + cos(deg2rad($latitude_pegawai)) * cos(deg2rad($latitude_kantor)) * cos(deg2rad($theta));
-        $jarak = acos($jarak);
-        $jarak = rad2deg($jarak);
-        $mil = $jarak * 60 * 1.1515;
-        $jarakPegawai = floor($mil * 1.609344 * 1000); // menggunakan satuan meter
-
-        if ($longitude_pegawai < 1 && $latitude_pegawai < 1) {
-            session()->setFlashdata('saIcon', 'error');
-            session()->setFlashdata('saTitle', "Gagal melakukan presensi keluar!");
-            session()->setFlashdata('saText', "Mohon izinkan akses lokasi anda untuk melakukan dat_presensi.");
-
-            return redirect()->to(base_url('home'));
+        $idPegawai = (int) session()->get('id_pegawai');
+        $faces     = $this->enrolledFaceDescriptors($idPegawai);
+        if ($faces === []) {
+            return redirect()->to(base_url('my/face'))
+                ->with('error', 'Profil wajah Anda belum terdaftar. Daftarkan wajah terlebih dahulu untuk presensi.');
         }
 
-        if ($jarakPegawai <= $radius) {
-            $data = [
-                'title' => 'Ambil Foto Selfie',
-                'id_presensi' => $id,
-                'tanggal_keluar' => $this->request->getPost('tanggal_keluar'),
-                'jam_keluar' => $this->request->getPost('jam_keluar'),
-            ];
-
-            return view('Modules\Dashboard\Views\pegawai\ambil_foto_keluar', $data);
-        } else {
-            session()->setFlashdata('saIcon', 'error');
-            session()->setFlashdata('saTitle', "Gagal melakukan presensi keluar!");
-            session()->setFlashdata('saText', "Anda berada " . number_format($jarakPegawai - $radius) . " meter diluar radius dat_presensi.");
-
-            return redirect()->to(base_url('home'));
+        $presensiModel = new PresensiModel();
+        $row           = $presensiModel->where('id', (int) $id)->where('id_pegawai', $idPegawai)->first();
+        if (! $row) {
+            return redirect()->to(base_url('home'))->with('error', 'Data presensi masuk tidak ditemukan.');
         }
+
+        $latPeg      = GeoService::parseCoordinate($this->request->getPost('latitude_pegawai'), -90.0, 90.0);
+        $lonPeg      = GeoService::parseCoordinate($this->request->getPost('longitude_pegawai'), -180.0, 180.0);
+        $rawAcc      = $this->request->getPost('gps_accuracy');
+        $gpsAccuracy = is_numeric($rawAcc) ? (float) $rawAcc : null;
+        $lokasiId    = (int) ($this->request->getPost('lokasi_presensi') ?: ($row['lokasi_presensi'] ?? 0));
+
+        $lokasiModel = new LokasiPresensiModel();
+        $lokasi      = $lokasiId > 0 ? $lokasiModel->find($lokasiId) : null;
+
+        $check = GeoService::checkGeofence($latPeg, $lonPeg, $lokasi, $gpsAccuracy);
+        if (! $check['ok']) {
+            return redirect()->to(base_url('home'))->with('error', $check['error']);
+        }
+
+        $branchNow = AttendancePolicyService::nowForBranch($lokasi);
+
+        session()->set('presensi_geofence_out', [
+            'presensi_id' => (int) $id,
+            'lokasi_id'   => (int) $lokasi['id'],
+            'distance'    => $check['distance'],
+            'accuracy'    => $check['accuracy'],
+            'verified_at' => time(),
+        ]);
+
+        return view('Modules\Dashboard\Views\pegawai\ambil_foto_keluar', [
+            'title'           => 'Konfirmasi Foto Keluar',
+            'id_presensi'     => (int) $id,
+            'employeeName'    => (string) session()->get('nama'),
+            'faceDescriptors' => $faces,
+            'tanggal_keluar'  => $branchNow['date'],
+            'jam_keluar'      => $branchNow['time'],
+        ]);
     }
 
-    // Fungsi aksi presensi keluar
     public function presensi_keluar_aksi($id)
     {
-        $request = \Config\Services::request();
-        $tanggal_keluar = $request->getPost('tanggal_keluar');
-        $jam_keluar = $request->getPost('jam_keluar');
-        $catatan = $request->getPost('catatan_keluar');
+        $idPegawai = (int) session()->get('id_pegawai');
+        $catatan   = trim((string) $this->request->getPost('catatan_keluar'));
 
-        $foto_keluar = $request->getPost('foto_keluar');
-        $foto_keluar = str_replace('data:image/jpeg;base64,', '', $foto_keluar);
-        $foto_keluar = base64_decode($foto_keluar);
+        $geofence = session()->get('presensi_geofence_out');
+        if (
+            ! is_array($geofence)
+            || (int) ($geofence['presensi_id'] ?? 0) !== (int) $id
+            || (time() - (int) ($geofence['verified_at'] ?? 0)) > 600
+        ) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'ok'      => false,
+                'message' => 'Verifikasi lokasi pulang belum dilakukan atau kedaluwarsa. Ulangi check-out dari halaman utama.',
+            ]);
+        }
 
-        $foto_dir = 'uploads/' . $id . '_' . time() . '.jpg';
-        $nama_foto = $id . '_' . time() . '.jpg';
-        file_put_contents($foto_dir, $foto_keluar);
+        $presensiModel = new PresensiModel();
+        $row           = $presensiModel->where('id', (int) $id)->where('id_pegawai', $idPegawai)->first();
+        if (! $row) {
+            return $this->response->setStatusCode(404)->setJSON(['ok' => false, 'message' => 'Data presensi tidak ditemukan.']);
+        }
 
-        $presensi_model = new PresensiModel();
-        $db = \Config\Database::connect();
+        $faceValidation = $this->validateMandatoryFaceAndPhoto($idPegawai, 'foto_keluar');
+        if (! $faceValidation['ok']) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'      => false,
+                'message' => $faceValidation['message'],
+            ]);
+        }
 
-        $db->transStart();
-        $presensi_model->update($id, [
-            'id' => $id,
-            'jam_keluar' => $jam_keluar,
-            'tanggal_keluar' => $tanggal_keluar,
-            'foto_keluar' => $nama_foto,
-            'catatan_keluar' => $catatan
+        $lokasiModel   = new LokasiPresensiModel();
+        $lokasiData    = $lokasiModel->find((int) ($geofence['lokasi_id'] ?? $row['lokasi_presensi'] ?? 0));
+        $branchNow     = AttendancePolicyService::nowForBranch($lokasiData);
+        $tanggalKeluar = $branchNow['date'];
+        $jamKeluar     = $branchNow['time'];
+
+        $uploadDir = FCPATH . 'uploads';
+        if (! is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+        $namaFoto = $id . '_out_' . time() . '.jpg';
+        file_put_contents($uploadDir . DIRECTORY_SEPARATOR . $namaFoto, $faceValidation['decoded']);
+
+        $presensiModel->update((int) $id, [
+            'jam_keluar'      => $jamKeluar,
+            'tanggal_keluar'  => $tanggalKeluar,
+            'foto_keluar'     => $namaFoto,
+            'catatan_keluar'  => $catatan,
+            'face_verified'   => 1,
+            'face_confidence' => $faceValidation['confidence'],
+            'liveness_passed' => 1,
         ]);
-        $db->transComplete();
 
-        session()->setFlashdata('saIcon', 'success');
-        session()->setFlashdata('saTitle', "Berhasil melakukan presensi keluar!");
-        session()->setFlashdata('saText', ".");
+        session()->remove('presensi_geofence_out');
+        $geoMeta = 'jarak ' . (int) ($geofence['distance'] ?? 0) . 'm';
+        if (isset($geofence['accuracy']) && $geofence['accuracy'] !== null) {
+            $geoMeta .= ', akurasi ±' . (int) $geofence['accuracy'] . 'm';
+        }
+        AuditService::log('update', 'dat_presensi', $id, "Presensi keluar dicatat (Wajah {$faceValidation['confidence']}%, {$geoMeta})");
+        $this->sendDiscordWebhook('**' . session()->get('nama') . "** presensi keluar pukul **{$jamKeluar}** ({$tanggalKeluar}).");
+        session()->setFlashdata('success', 'Presensi keluar berhasil dicatat.');
 
-        // Kirim notifikasi ke Discord
-        $lokasi = session()->get('lokasi');
-        $message = "**" . session()->get('nama') . "** berhasil melakukan presensi keluar pada jam **{$jam_keluar} {$lokasi['zona_waktu']}** tanggal **{$tanggal_keluar}**.";
-        $this->sendDiscordWebhook($message);
-
-
-        return redirect()->to(base_url('home'));
+        return $this->response->setJSON(['ok' => true, 'redirect' => base_url('home')]);
     }
 
-
-    // Fungsi mengirim notifikasi ke Discord
-    public function sendDiscordWebhook($message)
+    public function sendDiscordWebhook(string $message): void
     {
-        $url = env('app.webhook_url'); // "https://discord.com/api/webhooks/1285443090873716746/f2qI0W_fWhbhsh95cz5T0Jn9FrEjbN0frnxoeISSiojBCix3L54KiHCils-VzFT33K2E";
-        $ch = curl_init($url);
+        $url = trim((string) env('app.webhook_url'));
+        if ($url === '' || ENVIRONMENT === 'testing') {
+            return;
+        }
 
-        $jsonData = json_encode([
-            "content" => $message,
-        ]);
-
-        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-type: application/json']);
-        curl_setopt($ch, CURLOPT_POST, 1);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonData);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 1);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-
-        curl_exec($ch);
-        curl_close($ch);
+        try {
+            $ch = curl_init($url);
+            if (! $ch) {
+                return;
+            }
+            curl_setopt_array($ch, [
+                CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+                CURLOPT_POST           => true,
+                CURLOPT_POSTFIELDS     => json_encode(['content' => $message]),
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 3,
+                CURLOPT_CONNECTTIMEOUT => 2,
+            ]);
+            curl_exec($ch);
+            curl_close($ch);
+        } catch (\Throwable $e) {
+            log_message('warning', 'Webhook failed: ' . $e->getMessage());
+        }
     }
 }
-
-
-
-
-

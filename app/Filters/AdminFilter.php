@@ -2,6 +2,7 @@
 
 namespace App\Filters;
 
+use App\Core\PermissionService;
 use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -10,18 +11,21 @@ class AdminFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {
-        if (!session()->get('logged_in')) {
-            session()->setFlashData('pesan', 'Login dulu ngab');
+        if (! session()->get('logged_in')) {
+            session()->setFlashdata('pesan', 'Silakan masuk terlebih dahulu untuk mengakses workspace.');
+
             return redirect()->to(base_url('login'));
         }
-        if (session()->get('role_id') != 'Admin') {
-            // session()->setFlashData('pesan', 'Login dulu ngab');
+
+        $permissionService = new PermissionService();
+        if (! $permissionService->isManagementUser()) {
             return redirect()->to(base_url('home'));
         }
+
+        return null;
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)
     {
-        // Do something here
     }
 }

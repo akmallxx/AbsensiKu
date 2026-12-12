@@ -1,68 +1,74 @@
-<?= $this->extend('admin/layout.php'); ?>
-<?= $this->section('content'); ?>
+<?= $this->extend('layouts/erp') ?>
+<?= $this->section('content') ?>
 
-<div class="card col-md-6">
-    <div class="card-body">
+<div class="row">
+  <div class="col-lg-7">
+    <div class="erp-panel">
+      <div class="erp-panel__header"><h2 class="erp-panel__title"><?= esc($title) ?></h2></div>
+      <div class="erp-panel__body">
         <form method="post" action="<?= base_url('admin/ketidakhadiran/save/' . ($ketidakhadiran['id'] ?? '')) ?>" enctype="multipart/form-data">
-            <?= csrf_field(); ?>
-            <input type="hidden" name="existing_file" value="<?= $ketidakhadiran['file'] ?? '' ?>">
-            
-            <div class="input-style-1">
-                <label>Pegawai</label>
-                <select name="id_pegawai" class="form-control" required>
-                    <option value="">-- Pilih Pegawai --</option>
-                    <?php $pegSelected = $ketidakhadiran['id_pegawai'] ?? ''; ?>
-                    <?php foreach ($pegawaiList as $peg): ?>
-                        <option value="<?= $peg['id'] ?>" <?= $pegSelected == $peg['id'] ? 'selected' : '' ?>><?= $peg['nama'] ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
+          <?= csrf_field() ?>
+          <input type="hidden" name="existing_file" value="<?= esc($ketidakhadiran['file'] ?? '') ?>">
 
-            <div class="input-style-1">
-                <label>Keterangan</label>
-                <select name="keterangan" class="form-control" required>
-                    <?php $ket = $ketidakhadiran['keterangan'] ?? ''; ?>
-                    <option value="">-- Pilih Keterangan --</option>
-                    <option value="Izin" <?= $ket == 'Izin' ? 'selected' : '' ?>>Izin</option>
-                    <option value="Sakit" <?= $ket == 'Sakit' ? 'selected' : '' ?>>Sakit</option>
-                    <option value="Cuti" <?= $ket == 'Cuti' ? 'selected' : '' ?>>Cuti</option>
-                </select>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">Pegawai <span class="text-danger">*</span></label>
+              <?php $pegSel = (int) ($ketidakhadiran['id_pegawai'] ?? 0); ?>
+              <?= view('components/searchable_picker', [
+                  'name'              => 'id_pegawai',
+                  'value'             => $pegSel > 0 ? (string) $pegSel : '',
+                  'items'             => erp_picker_pegawai($pegawaiList),
+                  'placeholder'       => '-- Pilih Pegawai --',
+                  'searchPlaceholder' => 'Cari nama atau NIP pegawai...',
+                  'modalTitle'        => 'Pilih Pegawai',
+                  'required'          => true,
+              ]) ?>
             </div>
-
-            <div class="input-style-1">
-                <label>Tanggal Awal</label>
-                <input type="date" class="form-control" name="tanggal_awal" value="<?= htmlspecialchars($ketidakhadiran['tanggal_awal'] ?? '') ?>" required />
+            <div class="col-md-6">
+              <label class="form-label">Keterangan <span class="text-danger">*</span></label>
+              <?php $ket = $ketidakhadiran['keterangan'] ?? ''; ?>
+              <select name="keterangan" class="form-select" required>
+                <option value="">-- Pilih Keterangan --</option>
+                <option value="Cuti" <?= $ket === 'Cuti' ? 'selected' : '' ?>>Cuti</option>
+                <option value="Izin" <?= $ket === 'Izin' ? 'selected' : '' ?>>Izin</option>
+                <option value="Sakit" <?= $ket === 'Sakit' ? 'selected' : '' ?>>Sakit</option>
+              </select>
             </div>
-
-            <div class="input-style-1">
-                <label>Tanggal Akhir</label>
-                <input type="date" class="form-control" name="tanggal_akhir" value="<?= htmlspecialchars($ketidakhadiran['tanggal_akhir'] ?? '') ?>" required />
+            <div class="col-md-6">
+              <label class="form-label">Tanggal Awal <span class="text-danger">*</span></label>
+              <input type="date" class="form-control tnum" name="tanggal_awal" value="<?= esc($ketidakhadiran['tanggal_awal'] ?? date('Y-m-d')) ?>" required>
             </div>
-
-            <div class="input-style-1">
-                <label>Deskripsi</label>
-                <textarea class="form-control" name="deskripsi" placeholder="Deskripsi Alasan" required><?= htmlspecialchars($ketidakhadiran['deskripsi'] ?? '') ?></textarea>
+            <div class="col-md-6">
+              <label class="form-label">Tanggal Akhir <span class="text-danger">*</span></label>
+              <input type="date" class="form-control tnum" name="tanggal_akhir" value="<?= esc($ketidakhadiran['tanggal_akhir'] ?? date('Y-m-d')) ?>" required>
             </div>
-
-            <div class="input-style-1">
-                <label>Status Pengajuan</label>
-                <select name="status_pengajuan" class="form-control" required>
-                    <?php $st = $ketidakhadiran['status_pengajuan'] ?? 'menunggu'; ?>
-                    <option value="menunggu" <?= $st == 'menunggu' ? 'selected' : '' ?>>Menunggu</option>
-                    <option value="disetujui" <?= $st == 'disetujui' ? 'selected' : '' ?>>Disetujui</option>
-                    <option value="ditolak" <?= $st == 'ditolak' ? 'selected' : '' ?>>Ditolak</option>
-                </select>
+            <div class="col-12">
+              <label class="form-label">Deskripsi / Alasan <span class="text-danger">*</span></label>
+              <textarea class="form-control" name="deskripsi" rows="3" required><?= esc($ketidakhadiran['deskripsi'] ?? '') ?></textarea>
             </div>
-
-            <div class="input-style-1">
-                <label>File Bukti (PDF/JPG) <?= !empty($ketidakhadiran['file']) ? '(' . $ketidakhadiran['file'] . ')' : '' ?></label>
-                <input type="file" class="form-control" name="file" />
+            <div class="col-md-6">
+              <label class="form-label">Status Pengajuan</label>
+              <?php $st = $ketidakhadiran['status_pengajuan'] ?? 'menunggu'; ?>
+              <select name="status_pengajuan" class="form-select">
+                <option value="menunggu" <?= $st === 'menunggu' ? 'selected' : '' ?>>Menunggu</option>
+                <option value="disetujui" <?= $st === 'disetujui' ? 'selected' : '' ?>>Disetujui</option>
+                <option value="ditolak" <?= $st === 'ditolak' ? 'selected' : '' ?>>Ditolak</option>
+              </select>
             </div>
+            <div class="col-md-6">
+              <label class="form-label">File Bukti (PDF / Gambar)</label>
+              <input type="file" class="form-control" name="file">
+            </div>
+          </div>
 
-            <button type="submit" class="btn btn-primary mt-3">Simpan</button>
-            <a href="<?= base_url('admin/ketidakhadiran') ?>" class="btn btn-secondary mt-3">Batal</a>
+          <div class="d-flex justify-content-end gap-2 mt-4">
+            <a href="<?= base_url('admin/ketidakhadiran') ?>" class="btn btn-outline-secondary">Batal</a>
+            <button type="submit" class="btn btn-primary"><?= erp_icon('check', 14) ?> Simpan</button>
+          </div>
         </form>
+      </div>
     </div>
+  </div>
 </div>
 
-<?= $this->endSection(); ?>
+<?= $this->endSection() ?>

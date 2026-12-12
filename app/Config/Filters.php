@@ -36,6 +36,8 @@ class Filters extends BaseFilters
         'performance'   => PerformanceMetrics::class,
         'AdminFilter'   => \App\Filters\AdminFilter::class,
         'PegawaiFilter' => \App\Filters\PegawaiFilter::class,
+        'permission'    => \App\Filters\PermissionFilter::class,
+        'api_token'     => \App\Filters\ApiTokenFilter::class,
     ];
 
     /**
@@ -72,7 +74,7 @@ class Filters extends BaseFilters
     public array $globals = [
         'before' => [
             // 'honeypot',
-            // 'csrf',
+            'csrf' => ['except' => ['api/*']],
             // 'invalidchars',
         ],
         'after' => [

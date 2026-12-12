@@ -18,7 +18,10 @@ class PresensiModel extends Model
         'jam_keluar',
         'foto_keluar',
         'catatan_keluar',
-        'lokasi_presensi'
+        'lokasi_presensi',
+        'face_verified',
+        'face_confidence',
+        'liveness_passed',
     ];
 }
 

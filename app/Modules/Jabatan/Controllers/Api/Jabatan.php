@@ -2,11 +2,11 @@
 
 namespace Modules\Jabatan\Controllers\Api;
 
+use App\Core\BaseApiController;
 use CodeIgniter\HTTP\ResponseInterface;
-use CodeIgniter\RESTful\ResourceController;
 use Modules\Jabatan\Models\JabatanModel;
 
-class Jabatan extends ResourceController
+class Jabatan extends BaseApiController
 {
     protected $jabatanModel;
 
@@ -15,17 +15,9 @@ class Jabatan extends ResourceController
         $this->jabatanModel = new JabatanModel();
     }
 
-    // Fungsi untuk validasi API key
-    private function validateApiKey()
+    protected function validateApiKey(): bool
     {
-        $apiKey = $this->request->getVar('api_key');
-        $validApiKey = env('app.API_KEY'); // Ambil API key dari environment
-
-        if (!$apiKey || $apiKey !== $validApiKey) {
-            return false;
-        }
-
-        return true;
+        return parent::validateApiKey();
     }
 
     public function index()
