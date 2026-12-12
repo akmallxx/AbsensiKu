@@ -8,21 +8,34 @@ mkdir -p \
     /var/www/html/writable/logs \
     /var/www/html/writable/session \
     /var/www/html/writable/uploads \
-    /var/www/html/writable/uploads/reimbursements \
     /var/www/html/public/uploads/logos \
     /var/www/html/public/uploads/stamps \
     /var/www/html/public/uploads/signatures \
     /var/www/html/public/uploads/faces \
+    /var/www/html/public/uploads/reimbursements \
+    /var/www/html/public/uploads/corrections \
+    /var/www/html/public/uploads/ketidakhadiran \
     /var/www/html/public/profile
 
-chown -R www-data:www-data \
-    /var/www/html/writable \
-    /var/www/html/public/uploads \
-    /var/www/html/public/profile
+if [ ! -f /var/www/html/public/profile/nopp.png ] && [ -f /usr/local/share/absensiku/nopp.png ]; then
+    cp /usr/local/share/absensiku/nopp.png /var/www/html/public/profile/nopp.png
+fi
 
-# Execute one-off CLI commands (e.g. `php spark migrate --all`) directly
+find /var/www/html/writable /var/www/html/public/uploads /var/www/html/public/profile \
+    \( ! -user www-data -o ! -group www-data \) \
+    -exec chown www-data:www-data {} +
+
+# Execute one-off CLI commands (e.g. `php spark ...`) safely as www-data
 if [ "$#" -gt 0 ]; then
+    if [ "$1" = "php" ] && [ "$(id -u)" = "0" ]; then
+        exec su-exec www-data "$@"
+    fi
     exec "$@"
+fi
+
+if [ "${AUTO_BOOTSTRAP:-true}" = "true" ]; then
+    echo "[entrypoint] Menjalankan bootstrap database (migrasi & data awal jika kosong)..."
+    su-exec www-data php spark erp:docker-bootstrap
 fi
 
 php-fpm -F &

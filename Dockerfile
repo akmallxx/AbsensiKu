@@ -17,6 +17,7 @@ FROM php:8.3-fpm-alpine
 RUN apk add --no-cache \
         nginx \
         curl \
+        su-exec \
         tzdata \
         icu-libs \
         libzip \
@@ -43,6 +44,7 @@ RUN apk add --no-cache \
         opcache \
     && pecl install redis \
     && docker-php-ext-enable redis \
+    && php -m | grep -qi '^curl$' \
     && apk del .build-deps \
     && rm -rf /tmp/pear /var/cache/apk/*
 
@@ -61,15 +63,19 @@ RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
     && chmod +x /usr/local/bin/entrypoint.sh \
     && mkdir -p \
         /run/nginx \
+        /usr/local/share/absensiku \
         writable/cache writable/logs writable/session writable/uploads \
         public/uploads/logos public/uploads/stamps public/uploads/signatures \
-        public/uploads/reimbursements public/profile \
+        public/uploads/faces public/uploads/reimbursements \
+        public/uploads/corrections public/uploads/ketidakhadiran \
+        public/profile \
+    && cp -f public/profile/nopp.png /usr/local/share/absensiku/nopp.png \
     && chown -R www-data:www-data writable public/uploads public/profile
 
 EXPOSE 8080
 STOPSIGNAL SIGQUIT
 
-HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -1103,6 +1103,41 @@ final class ErpFeatureTest extends CIUnitTestCase
         $this->assertIsArray($json);
         $this->assertSame('ok', $json['status'] ?? null);
         $this->assertSame('up', $json['db'] ?? null);
+        $this->assertSame('skipped', $json['redis'] ?? null);
         $this->assertTrue($json['writable'] ?? false);
+    }
+
+    public function testHealthzReportsDegradedWhenRedisSessionIsUnreachable(): void
+    {
+        $sessionCfg       = config(\Config\Session::class);
+        $origDriver       = $sessionCfg->driver;
+        $origSavePath     = $sessionCfg->savePath;
+        $sessionCfg->driver   = \CodeIgniter\Session\Handlers\RedisHandler::class;
+        $sessionCfg->savePath = 'tcp://127.0.0.1:63999';
+
+        try {
+            $res = $this->get('healthz');
+            $res->assertStatus(503);
+            $json = json_decode((string) $res->getJSON(), true);
+            $this->assertSame('degraded', $json['status'] ?? null);
+            $this->assertSame('down', $json['redis'] ?? null);
+        } finally {
+            $sessionCfg->driver   = $origDriver;
+            $sessionCfg->savePath = $origSavePath;
+        }
+    }
+
+    public function testDockerBootstrapCommandIsIdempotent(): void
+    {
+        $beforeUsers     = $this->db->table('mst_users')->countAllResults();
+        $beforeLocations = $this->db->table('mst_lokasi_presensi')->countAllResults();
+        $beforeRoles     = $this->db->table('sys_roles')->countAllResults();
+
+        $exitCode = \Config\Services::commands()->run('erp:docker-bootstrap', []);
+        $this->assertSame(0, $exitCode);
+
+        $this->assertSame($beforeUsers, $this->db->table('mst_users')->countAllResults());
+        $this->assertSame($beforeLocations, $this->db->table('mst_lokasi_presensi')->countAllResults());
+        $this->assertSame($beforeRoles, $this->db->table('sys_roles')->countAllResults());
     }
 }

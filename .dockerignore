@@ -17,6 +17,9 @@ phpunit*
 vendor
 builds
 catatan.txt
+app/Config.zip
 DOCKER.md
+DEPLOYMENT.md
 deploy.sh
 docker-compose*.yml
+*.bak

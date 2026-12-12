@@ -8,7 +8,7 @@
     "theme_color": "#000000",
     "icons": [
       {
-        "src": "public/assets/images/logo/loco.svg",
+        "src": "assets/images/logo/loco.svg",
         "sizes": "any",
         "type": "image/svg+xml"
       }
